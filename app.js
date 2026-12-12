@@ -32,20 +32,21 @@ $("logout").addEventListener("click",()=>signOut(auth));
 $("auth-logout").addEventListener("click",()=>signOut(auth));
 $("resend-verification").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión para reenviar la verificación.",true);return}await sendEmailVerification(user);msg("auth-message","Te enviamos otro correo de verificación.")}catch(e){msg("auth-message",errorText(e),true)}});
 $("verify-email").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión de nuevo después de verificar el correo.",true);return}await user.reload();await user.getIdToken(true);if(!user.emailVerified){msg("auth-message","Aún no aparece verificado. Revisa tu correo o solicita otro enlace.",true);return}await handleSignedInUser(user)}catch(e){msg("auth-message",errorText(e),true)}});
-function newAccountNumber(){const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);let value=0n;for(const byte of bytes)value=(value<<8n)|BigInt(byte);return (100000000000000n+value%900000000000000n).toString()}
+function newAccountNumber(){const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);return (10000000+bytes[0]%90000000).toString()}
 async function ensureAccountNumber(user){
  const userRef=doc(db,"users",user.uid);
  for(let attemptNumber=0;attemptNumber<5;attemptNumber++){
   const candidate=newAccountNumber();
   const result=await runTransaction(db,async transaction=>{
    const current=await transaction.get(userRef);if(!current.exists())throw new Error("No se encontró el perfil de la cuenta.");
-   const profileData=current.data();
-   if(profileData.accountNumber){
-    const numberRef=doc(db,"accountNumbers",profileData.accountNumber),mapping=await transaction.get(numberRef);
+   const profileData=current.data(),existing=profileData.accountNumber;
+   if(existing&&/^[0-9]{8}$/.test(existing)){
+    const numberRef=doc(db,"accountNumbers",existing),mapping=await transaction.get(numberRef);
     if(mapping.exists()&&mapping.data().uid!==user.uid)throw new Error("El número de cuenta está asociado a otro usuario.");
     if(!mapping.exists())transaction.set(numberRef,{uid:user.uid,createdAt:serverTimestamp()});
-    return profileData.accountNumber;
+    return existing;
    }
+   if(existing&&!/^[0-9]{15}$/.test(existing))throw new Error("El número de cuenta guardado tiene un formato no válido.");
    const numberRef=doc(db,"accountNumbers",candidate),mapping=await transaction.get(numberRef);
    if(mapping.exists())return null;
    transaction.set(numberRef,{uid:user.uid,createdAt:serverTimestamp()});
@@ -54,7 +55,7 @@ async function ensureAccountNumber(user){
   });
   if(result)return result;
  }
- throw new Error("No se pudo asignar un número de cuenta. Inténtalo de nuevo.");
+ throw new Error("No se pudo asignar un número corto y único. Inténtalo de nuevo.");
 }
 async function ensureProfileAndWallet(user){
  const userRef=doc(db,"users",user.uid),walletRef=doc(db,"wallets",user.uid);let p=await attempt("leer perfil",()=>getDoc(userRef));
@@ -74,7 +75,7 @@ async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
  const recipientNumber=$("recipient-number").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
  notice.textContent="";notice.classList.remove("error");
- if(!/^[0-9]{15}$/.test(recipientNumber)){msg("transfer-message","Escribe el número de cuenta de 15 dígitos.",true);return}
+ if(!/^(?:[0-9]{8}|[0-9]{15})$/.test(recipientNumber)){msg("transfer-message","Escribe el número corto de 8 dígitos (también se aceptan los números anteriores de 15).",true);return}
  if(!Number.isSafeInteger(amount)||amount<1||amount>100000){msg("transfer-message","Elige entre 1 y 100.000 puntos.",true);return}
  submit.disabled=true;
  try{
