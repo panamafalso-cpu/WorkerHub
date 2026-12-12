@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp, addDoc, updateDoc, runTransaction, increment } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
-let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
+let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0,withdrawalCreditsCache=[];
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 let authReady=Promise.resolve();
@@ -84,7 +84,7 @@ async function sendPoints(event){
   const batch=writeBatch(db);
   if(isOwnerAccount(user))batch.update(fromRef,{updatedAt:serverTimestamp(),lastTransferId:transferRef.id});else batch.update(fromRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
   batch.update(toRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
-  batch.set(transferRef,{type:"transfer",fromUid:user.uid,toUid:recipientUid,participants:[user.uid,recipientUid],amount,concept,status:"completed",createdAt:serverTimestamp()});
+  batch.set(transferRef,{type:"transfer",fromUid:user.uid,toUid:recipientUid,participants:[user.uid,recipientUid],amount,concept,status:"completed",createdAt:serverTimestamp()});\n  if(hasAdminAccess())batch.set(doc(db,"users",recipientUid,"withdrawableCredits",transferRef.id),{ownerUid:recipientUid,sourceUid:user.uid,amount,reversedAmount:0,transactionId:transferRef.id,createdAt:serverTimestamp(),lastWithdrawalId:null});
   await attempt("enviar puntos",()=>batch.commit());
   form.reset();msg("transfer-message","Transferencia completada.");await refreshBalanceAndHistory()
  }catch(e){msg("transfer-message",errorText(e),true)}finally{submit.disabled=false}
@@ -184,7 +184,7 @@ function renderReview(task,uid,data){
     if(!ownerApprover&&(!payerSnap?.exists()||Number(payerSnap.data().balance||0)<reward))throw new Error("Saldo insuficiente. La recompensa se descuenta de tu saldo de admin.");
     if(!ownerApprover)transaction.update(payerRef,{balance:increment(-reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
     transaction.update(doc(db,"wallets",uid),{balance:increment(reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
-    transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:auth.currentUser.uid,toUid:uid,participants:[auth.currentUser.uid,uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
+    transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:auth.currentUser.uid,toUid:uid,participants:[auth.currentUser.uid,uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});\n    transaction.set(doc(db,"users",uid,"withdrawableCredits",payoutId),{ownerUid:uid,sourceUid:auth.currentUser.uid,amount:reward,reversedAmount:0,transactionId:payoutId,createdAt:serverTimestamp(),lastWithdrawalId:null});
    }
    transaction.update(submissionRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid,reviewNote:note.value.trim()});
   });
@@ -221,29 +221,46 @@ $("issue-points-form").addEventListener("submit",async e=>{e.preventDefault();co
  const concept=$("issuance-concept").value.trim()||(isOwnerAccount(auth.currentUser)?"Emisión del owner":"Emisión administrativa");
  const entryRef=doc(collection(db,"transactions")),walletRef=doc(db,"wallets",target.uid),batch=writeBatch(db);
  batch.update(walletRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastAdminIssuanceId:entryRef.id});
- batch.set(entryRef,{type:"admin_issuance",fromUid:null,toUid:target.uid,participants:[target.uid],amount,concept,status:"completed",issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
+ batch.set(entryRef,{type:"admin_issuance",fromUid:null,toUid:target.uid,participants:[target.uid],amount,concept,status:"completed",issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});\n batch.set(doc(db,"users",target.uid,"withdrawableCredits",entryRef.id),{ownerUid:target.uid,sourceUid:auth.currentUser.uid,amount,reversedAmount:0,transactionId:entryRef.id,createdAt:serverTimestamp(),lastWithdrawalId:null});
  await attempt("acreditar puntos sin actividad",()=>batch.commit());
  e.target.reset();msg("issue-points-message","Puntos acreditados y registrados en el historial.");await refreshBalanceAndHistory()
  }catch(err){msg("issue-points-message",errorText(err),true)}finally{submit.disabled=false}});
+async function loadWithdrawableCredits(){
+ const target=usersCache.find(u=>u.email===$("withdrawal-user").value),select=$("withdrawal-credit"),amountInput=$("withdrawal-amount");
+ select.replaceChildren(new Option("Selecciona un abono reciente",""));withdrawalCreditsCache=[];amountInput.value="";amountInput.max="0";
+ if(!target)return;
+ try{
+  const result=await getDocs(query(collection(db,"users",target.uid,"withdrawableCredits"),where("sourceUid","==",auth.currentUser.uid),limit(200))),cutoff=Date.now()-24*60*60*1000;
+  withdrawalCreditsCache=result.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.createdAt?.toMillis?.()>=cutoff&&Number.isSafeInteger(c.amount)&&Number.isSafeInteger(c.reversedAmount)&&c.amount>c.reversedAmount);
+  withdrawalCreditsCache.forEach(c=>select.add(new Option(moneyText(c.amount-c.reversedAmount)+" disponibles · "+dateText(c.createdAt),c.id)));
+  if(!withdrawalCreditsCache.length)select.replaceChildren(new Option("No hay abonos tuyos en las últimas 24 horas",""));
+ }catch(err){select.replaceChildren(new Option("No se pudieron cargar los abonos",""));msg("withdrawal-message",errorText(err),true)}
+}
+$("withdrawal-user").addEventListener("change",loadWithdrawableCredits);
+$("withdrawal-credit").addEventListener("change",()=>{const credit=withdrawalCreditsCache.find(c=>c.id===$("withdrawal-credit").value);$("withdrawal-amount").max=credit?String(credit.amount-credit.reversedAmount):"0";$("withdrawal-amount").value=""});
 $("withdraw-points-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
  if(!hasAdminAccess())throw new Error("Solo un admin o el owner puede retirar puntos.");
  const target=usersCache.find(u=>u.email===$("withdrawal-user").value);if(!target||target.status!=="active")throw new Error("Selecciona una cuenta activa.");
  if(target.uid===auth.currentUser.uid)throw new Error("No puedes retirar puntos de tu propia cuenta.");
- const amount=Number($("withdrawal-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>Number.MAX_SAFE_INTEGER)throw new Error("La cantidad debe estar entre 1 y el máximo seguro.");
+ const creditId=$("withdrawal-credit").value,credit=withdrawalCreditsCache.find(c=>c.id===creditId);if(!credit)throw new Error("Elige un abono reciente hecho por tu cuenta.");
+ const amount=Number($("withdrawal-amount").value),available=credit.amount-credit.reversedAmount;if(!Number.isSafeInteger(amount)||amount<1||amount>available)throw new Error("El importe supera el saldo de ese abono disponible para retirar.");
  const concept=$("withdrawal-concept").value.trim()||"Retiro administrativo";
- const actorUid=auth.currentUser.uid,targetUserRef=doc(db,"users",target.uid),sourceRef=doc(db,"wallets",target.uid),destinationRef=doc(db,"wallets",actorUid),entryRef=doc(collection(db,"transactions"));
+ const actorUid=auth.currentUser.uid,targetUserRef=doc(db,"users",target.uid),sourceRef=doc(db,"wallets",target.uid),destinationRef=doc(db,"wallets",actorUid),creditRef=doc(db,"users",target.uid,"withdrawableCredits",creditId),entryRef=doc(collection(db,"transactions"));
  await runTransaction(db,async transaction=>{
-  const [targetSnap,sourceSnap,destinationSnap]=await Promise.all([transaction.get(targetUserRef),transaction.get(sourceRef),transaction.get(destinationRef)]);
-  if(!targetSnap.exists()||targetSnap.data().status!=="active"||!sourceSnap.exists()||!destinationSnap.exists())throw new Error("La cuenta seleccionada no está disponible.");
-  const source=sourceSnap.data(),destination=destinationSnap.data(),sourceIsOwner=(targetSnap.data().email||"").trim().toLowerCase()==="panamafalso@gmail.com"||targetSnap.data().role==="owner";
-  if(!sourceIsOwner&&(!Number.isSafeInteger(source.balance)||source.balance<amount))throw new Error("La cuenta seleccionada no tiene saldo suficiente.");
+  const [targetSnap,sourceSnap,destinationSnap,creditSnap]=await Promise.all([transaction.get(targetUserRef),transaction.get(sourceRef),transaction.get(destinationRef),transaction.get(creditRef)]);
+  if(!targetSnap.exists()||targetSnap.data().status!=="active"||!sourceSnap.exists()||!destinationSnap.exists()||!creditSnap.exists())throw new Error("La cuenta o el abono seleccionado ya no está disponible.");
+  const source=sourceSnap.data(),destination=destinationSnap.data(),creditData=creditSnap.data(),sourceIsOwner=(targetSnap.data().email||"").trim().toLowerCase()==="panamafalso@gmail.com"||targetSnap.data().role==="owner";
+  const freshAvailable=creditData.amount-creditData.reversedAmount;
+  if(creditData.ownerUid!==target.uid||creditData.sourceUid!==actorUid||creditData.createdAt?.toMillis?.()<Date.now()-24*60*60*1000||amount>freshAvailable)throw new Error("Este abono ya no se puede retirar: debe ser tuyo, reciente y tener saldo disponible.");
+  if(!sourceIsOwner&&(!Number.isSafeInteger(source.balance)||source.balance<amount))throw new Error("La cuenta ya no conserva suficientes puntos para este retiro.");
   if(!Number.isSafeInteger(destination.balance)||destination.balance>Number.MAX_SAFE_INTEGER-amount)throw new Error("El saldo que recibes superaría el máximo seguro.");
+  transaction.update(creditRef,{reversedAmount:increment(amount),lastWithdrawalId:entryRef.id});
   if(sourceIsOwner)transaction.update(sourceRef,{updatedAt:serverTimestamp(),lastAdminWithdrawalId:entryRef.id});
   else transaction.update(sourceRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastAdminWithdrawalId:entryRef.id});
   transaction.update(destinationRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastAdminWithdrawalId:entryRef.id});
-  transaction.set(entryRef,{type:"admin_withdrawal",fromUid:target.uid,toUid:actorUid,participants:[target.uid,actorUid],amount,concept,status:"completed",issuedBy:actorUid,createdAt:serverTimestamp()});
+  transaction.set(entryRef,{type:"admin_withdrawal",fromUid:target.uid,toUid:actorUid,participants:[target.uid,actorUid],amount,concept,sourceCreditId:creditId,status:"completed",issuedBy:actorUid,createdAt:serverTimestamp()});
  });
- e.target.reset();msg("withdrawal-message","Puntos retirados y acreditados a tu saldo.");await refreshBalanceAndHistory()
+ e.target.reset();$("withdrawal-credit").replaceChildren(new Option("Selecciona un abono reciente",""));withdrawalCreditsCache=[];msg("withdrawal-message","Puntos retirados y acreditados a tu saldo.");await refreshBalanceAndHistory()
  }catch(err){msg("withdrawal-message",errorText(err),true)}finally{submit.disabled=false}});
 $("role-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
  const target=usersCache.find(u=>u.email===$("role-user").value);if(!target)throw new Error("Selecciona una cuenta válida.");
