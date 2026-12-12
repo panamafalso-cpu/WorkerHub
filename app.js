@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp, addDoc, updateDoc, runTransaction, increment } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+import { createShop } from "./shop.js?v=1";
 
 let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
@@ -193,15 +194,19 @@ function renderReview(task,uid,data){
  approve.addEventListener("click",()=>review("approved",approve));reject.addEventListener("click",()=>review("rejected",reject));return card
 }
 async function refresh(){
- await Promise.all([refreshBalanceAndHistory(),loadActivities()]);
+ await Promise.all([refreshBalanceAndHistory(),loadActivities(),shop?.refresh()]);
  if(hasAdminAccess())await loadAdmin()
 }
+const shop = ready ? createShop({
+ db, auth, isOwner: () => profile?.role === "owner" || isOwnerAccount(auth.currentUser),
+ isAdmin: hasAdminAccess, moneyText, refreshBalance: refreshBalanceAndHistory
+}) : null;
 async function handleSignedInUser(user){
  profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
  const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("transfer-amount").max=String(transferLimit());$("transfer-limit-label").textContent=owner?"Cantidad ($ virtuales; saldo ∞)":admin?"Cantidad ($ virtuales; hasta tu saldo)":"Cantidad ($ virtuales; máximo $1.000.000 por envío)";$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(Number.MAX_SAFE_INTEGER);$("issuance-limit-label").textContent=owner?"Cantidad para crear puntos ($ virtuales)":"Solo el owner puede crear puntos";$("issuance-panel").classList.toggle("hidden",!owner);$("activity-reward").max=String(Number.MAX_SAFE_INTEGER);$("activity-reward-limit-label").textContent="Recompensa ($ virtuales; paga el admin que aprueba)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
- if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
+ if(!user){profile=null;usersCache=[];shop?.clear();hideVerification();showLogin();return}
  if(registrationTask){try{await registrationTask}catch{return}}
  try{await user.reload();await user.getIdToken(true)}catch(e){msg("auth-message",errorText(e),true);return}
  if(!user.emailVerified){profile=null;showVerification();msg("auth-message","Verifica tu correo para habilitar la cuenta.");return}

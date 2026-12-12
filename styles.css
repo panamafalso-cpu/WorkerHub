@@ -9,3 +9,4 @@
 
 .issue-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.issue-field label{margin:12px 0 8px}.issue-form .message{align-self:center;margin:0}
 @media(max-width:740px){.issue-form{grid-template-columns:1fr}}
+.shop-details{white-space:pre-wrap;overflow-wrap:anywhere} #shop-owner label :is(input,textarea,select),#shop-catalog label textarea,#shop-my-orders label textarea,#shop-staff label :is(textarea,select){display:block;margin-top:6px}
