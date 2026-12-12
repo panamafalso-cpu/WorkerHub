@@ -2,13 +2,14 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
-<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=shop-v1"><script type="module" src="app.js?v=workerhub-shop-v1"></script>
+<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=navidad-v1"><script type="module" src="app.js?v=navidad-v1"></script>
 </head>
 <body>
 <header class="topbar">
  <a class="brand" href="#" aria-label="WorkerBank by Synapse"><span class="mark">W</span><span>Worker<span class="muted">Bank</span><small class="byline">by Synapse</small></span></a>
  <div id="user-area" class="hidden user-area"><span id="user-email"></span><button id="logout" class="button quiet">Cerrar sesión</button></div>
 </header>
+<div class="holiday-lights" aria-hidden="true"></div>
 <main class="container">
  <section id="auth-view" class="auth-layout">
   <div class="intro"><p class="eyebrow">WORKERHUB · ECONOMÍA VIRTUAL</p><h1>Tu trabajo.<br><span class="accent">Tus puntos.</span></h1><p class="intro-copy">Completa actividades, envía tus entregas y recibe tus puntos cuando el equipo las apruebe.</p><div class="features"><span>✓ Actividades asignadas</span><span>✓ Revisión y recompensas claras</span><span>✓ Historial de cada movimiento</span></div></div>
@@ -17,31 +18,47 @@
   </div>
  </section>
  <section id="app-view" class="hidden">
-  <div class="welcome"><div><p class="eyebrow">PANEL PERSONAL</p><h1>Hola, <span id="welcome-name">Worker</span></h1><p class="muted">Consulta tus tareas, entregas y recompensas.</p></div><span id="role-pill" class="pill">USUARIO</span></div>
+  <nav id="dashboard-nav" class="dashboard-nav" aria-label="Menú de WorkerHub">
+   <button type="button" data-section="inicio" aria-controls="view-home" aria-pressed="true"><span aria-hidden="true">⌂</span>Inicio</button>
+   <button type="button" data-section="enviar" aria-controls="view-transfer" aria-pressed="false"><span aria-hidden="true">↗</span>Enviar</button>
+   <button type="button" data-section="actividades" aria-controls="view-activities" aria-pressed="false"><span aria-hidden="true">✓</span>Actividades</button>
+   <button type="button" data-section="tienda" aria-controls="view-shop" aria-pressed="false"><span aria-hidden="true">◇</span>Tienda</button>
+   <button type="button" data-section="compras" aria-controls="view-purchases" aria-pressed="false"><span aria-hidden="true">▤</span>Compras</button>
+   <button type="button" data-section="movimientos" aria-controls="view-history" aria-pressed="false"><span aria-hidden="true">⇄</span>Movimientos</button>
+   <button type="button" data-section="gestion" aria-controls="view-admin" aria-pressed="false" hidden><span aria-hidden="true">⚙</span>Gestión</button>
+  </nav>
+<section id="view-home" class="dashboard-view" aria-label="Inicio">
+  <div class="welcome"><div><p class="eyebrow">PANEL PERSONAL</p><h1>Hola, <span id="welcome-name">Worker</span></h1><p class="muted">Consulta tu saldo y comparte tu número de cuenta.</p></div><span id="role-pill" class="pill">USUARIO</span></div>
   <div class="balance-card"><div><p class="balance-label">SALDO DISPONIBLE</p><div class="balance"><strong id="balance">0</strong><span>pts</span></div><p>WorkerBank · Cuenta personal</p></div><div class="coin">W</div></div>
-  <section class="panel transfer-panel"><div class="section-heading"><div><h2>Enviar puntos</h2><p class="muted small">Usa el ID de WorkerBank de la otra persona. El envío es inmediato.</p></div></div><form id="transfer-form" class="transfer-form"><label for="recipient-uid">Número de cuenta destinataria</label><input id="recipient-number" inputmode="numeric" pattern="[0-9]{15}" minlength="15" maxlength="15" autocomplete="off" required placeholder="Ej. 123456789012345"><label id="transfer-limit-label" for="transfer-amount">Cantidad ($ virtuales; máximo $1.000.000 por envío)</label><input id="transfer-amount" type="number" min="1" step="1" required<label for="transfer-concept">Concepto (opcional)</label><input id="transfer-concept" maxlength="100" placeholder="Ej. Gracias por la ayuda"><button class="button primary full" type="submit">Enviar puntos</button><p id="transfer-message" class="message" aria-live="polite"></p></form><div class="account-id-box"><label for="account-id">Tu número de cuenta para recibir puntos</label><div><input id="account-id" readonly><button id="copy-account-id" type="button" class="button quiet">Copiar ID</button></div></div></section>
-  <section class="panel task-panel"><div class="section-heading"><div><h2>Mis actividades</h2><p class="muted small">Envía la evidencia solicitada. La recompensa se acredita cuando se aprueba.</p></div><button id="refresh" class="button quiet">Actualizar</button></div><div id="activities-list" class="activity-list"><p class="empty">Cargando actividades…</p></div></section>
-  <section class="panel task-panel" aria-labelledby="shop-title">
+<div class="home-account panel"><h2>Mi cuenta</h2><div class="account-id-box"><label for="account-id">Número de cuenta</label><div><input id="account-id" aria-describedby="account-copy-status" readonly><button id="copy-account-id" type="button" class="button quiet">Copiar ID</button></div><p id="account-copy-status" class="message" role="status"></p></div></div>
+   <p class="holiday-greeting"><span aria-hidden="true">✦</span> Felices fiestas, equipo WorkerHub <span aria-hidden="true">✦</span></p></section>
+  <section id="view-transfer" class="dashboard-view" aria-label="Enviar" hidden>
+   <section class="panel transfer-panel"><div class="section-heading"><div><h2>Enviar puntos</h2><p class="muted small">Usa el ID de WorkerBank de la otra persona. El envío es inmediato.</p></div></div><form id="transfer-form" class="transfer-form"><label for="recipient-number">Número de cuenta destinataria</label><input id="recipient-number" inputmode="numeric" pattern="[0-9]{15}" minlength="15" maxlength="15" autocomplete="off" required placeholder="Ej. 123456789012345"><label id="transfer-limit-label" for="transfer-amount">Cantidad ($ virtuales; máximo $1.000.000 por envío)</label><input id="transfer-amount" type="number" min="1" step="1" required><label for="transfer-concept">Concepto (opcional)</label><input id="transfer-concept" maxlength="100" placeholder="Ej. Gracias por la ayuda"><button class="button primary full" type="submit">Enviar puntos</button><p id="transfer-message" class="message" aria-live="polite"></p></form></section>
+  </section>
+  <section id="view-activities" class="dashboard-view" aria-label="Actividades" hidden>
+   <section class="panel task-panel"><div class="section-heading"><div><h2>Mis actividades</h2><p class="muted small">Envía la evidencia solicitada. La recompensa se acredita cuando se aprueba.</p></div><button id="refresh" class="button quiet">Actualizar</button></div><div id="activities-list" class="activity-list"><p class="empty">Cargando actividades…</p></div></section>
+</section>
+  <section id="view-shop" class="dashboard-view" aria-label="Tienda" hidden>
+   <section class="panel task-panel" aria-labelledby="shop-title">
    <div class="section-heading"><h2 id="shop-title">Tienda</h2><button type="button" id="shop-refresh" class="button quiet">Actualizar tienda</button></div>
-   <div id="shop-catalog" class="activity-list"></div>
-   <h3>Mis compras</h3>
-   <div id="shop-my-orders" class="activity-list"></div>
-  </section>
-  <section id="shop-owner" class="panel task-panel hidden" aria-labelledby="shop-owner-title">
-   <h2 id="shop-owner-title">Gestionar productos</h2>
-   <div id="shop-owner-editor" class="activity-list"></div>
-   <div id="shop-owner-products" class="activity-list"></div>
-  </section>
-  <section id="shop-staff" class="panel task-panel hidden" aria-labelledby="shop-staff-title">
-   <h2 id="shop-staff-title">Pedidos de la tienda</h2>
-   <h3>Reembolsos pendientes</h3>
-   <div id="shop-refunds" class="activity-list"></div>
-   <h3>Todos los pedidos</h3>
-   <div id="shop-staff-orders" class="activity-list"></div>
-  </section>
-  <section id="admin-panel" class="admin-stack hidden">
-   <div class="admin-heading"><div><p class="eyebrow">GESTIÓN DEL EQUIPO</p><h2>Panel de administración</h2><p class="muted small">Asigna actividades, revisa entregas y administra los accesos.</p></div><span class="pill">PANEL ADMIN</span></div>
-   <div class="grid admin-grid">
+   <div id="shop-catalog" class="activity-list"></div></section>
+</section>
+  <section id="view-purchases" class="dashboard-view" aria-label="Compras" hidden>
+   <section class="panel task-panel"><h2>Mis compras</h2>
+   <div id="shop-my-orders" class="activity-list"></div></section>
+</section>
+  <section id="view-history" class="dashboard-view" aria-label="Movimientos" hidden>
+   <section class="panel history"><div class="section-heading"><div><h2>Movimientos recientes</h2><p class="muted small">Recompensas y transferencias enviadas o recibidas.</p></div></div><div class="table-wrap"><table><thead><tr><th>Movimiento</th><th>Concepto</th><th>Fecha</th><th class="right">Puntos</th></tr></thead><tbody id="history"><tr><td colspan="4" class="empty">Todavía no hay movimientos.</td></tr></tbody></table></div></section>
+</section>
+  <section id="view-admin" class="dashboard-view" aria-label="Gestión" hidden>
+   <section id="admin-panel" class="admin-stack hidden"><h2>Gestión</h2>
+   <nav id="management-nav" class="management-nav" aria-label="Menú de administración">
+    <button type="button" data-management="activities" aria-controls="manage-activities" aria-pressed="true">Actividades</button>
+    <button type="button" data-management="accounts" aria-controls="manage-accounts" aria-pressed="false">Cuentas</button>
+    <button type="button" data-management="orders" aria-controls="manage-orders" aria-pressed="false">Pedidos y reembolsos</button>
+    <button type="button" data-management="products" aria-controls="manage-products" aria-pressed="false" hidden>Productos</button>
+   </nav>
+   <section id="manage-activities" class="management-view" aria-label="Gestión de actividades">   <div class="grid admin-grid">
     <section class="panel"><h2>Crear actividad</h2><p class="muted small">Define la recompensa. El admin que aprueba la entrega la paga desde su saldo.</p><form id="create-activity-form">
      <label for="activity-title">Nombre de la actividad</label><input id="activity-title" maxlength="100" required placeholder="Ej. Diseñar banner para campaña">
      <label for="activity-description">Instrucciones y resultado esperado</label><textarea id="activity-description" maxlength="2000" required rows="4" placeholder="Describe los pasos y cómo se revisará el trabajo"></textarea>
@@ -51,16 +68,34 @@
     </form></section>
     <section class="panel"><h2>Entregas por revisar</h2><p class="muted small">Al aprobar, se acredita una sola vez el importe fijado en la actividad.</p><div id="review-list" class="review-list"><p class="empty">Cargando entregas…</p></div></section>
    </div>
+<section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
+   </section>
+  <section id="manage-accounts" class="management-view" aria-label="Gestión de cuentas" hidden>
    <section id="issuance-panel" class="panel"><h2>Acreditar puntos sin actividad</h2><p class="muted small">Solo el owner puede crear puntos sin actividad. Los admins transfieren desde su saldo.</p><form id="issue-points-form" class="issue-form">
     <div class="issue-field"><label for="issuance-user">Cuenta activa</label><select id="issuance-user" required><option value="">Selecciona una cuenta</option></select></div>
     <div class="issue-field"><label id="issuance-limit-label" for="issuance-amount">Cantidad (1–100.000 puntos)</label><input id="issuance-amount" type="number" min="1" max="100000" step="1" required></div>
     <div class="issue-field"><label for="issuance-concept">Concepto</label><input id="issuance-concept" maxlength="100" placeholder="Ej. Ajuste de saldo"></div>
     <button class="button primary">Acreditar puntos</button><p id="issue-points-message" class="message" aria-live="polite"></p>
    </form></section>
-   <section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
    <section class="panel"><h2>Administradores</h2><p class="muted small">Los admins gestionan actividades y pagan recompensas desde su saldo. El owner puede emitir y enviar puntos sin descontarlos de su saldo ∞.</p><form id="role-form" class="role-form"><label for="role-user">Cuenta</label><select id="role-user" required><option value="">Selecciona una cuenta</option></select><label for="account-role">Acceso</label><select id="account-role"><option value="admin">Administrador</option><option value="user">Usuario</option></select><button class="button primary">Guardar acceso</button><p id="role-message" class="message" aria-live="polite"></p></form><div id="user-directory" class="user-directory"></div></section>
+</section>
+  <section id="manage-orders" class="management-view" aria-label="Gestión de pedidos" hidden>
+   <section id="shop-staff" class="panel task-panel hidden" aria-labelledby="shop-staff-title">
+   <h2 id="shop-staff-title">Pedidos de la tienda</h2>
+   <h3>Reembolsos pendientes</h3>
+   <div id="shop-refunds" class="activity-list"></div>
+   <h3>Todos los pedidos</h3>
+   <div id="shop-staff-orders" class="activity-list"></div>
   </section>
-  <section class="panel history"><div class="section-heading"><div><h2>Movimientos recientes</h2><p class="muted small">Recompensas y transferencias enviadas o recibidas.</p></div></div><div class="table-wrap"><table><thead><tr><th>Movimiento</th><th>Concepto</th><th>Fecha</th><th class="right">Puntos</th></tr></thead><tbody id="history"><tr><td colspan="4" class="empty">Todavía no hay movimientos.</td></tr></tbody></table></div></section>
+</section>
+  <section id="manage-products" class="management-view" aria-label="Gestión de productos" hidden>
+   <section id="shop-owner" class="panel task-panel hidden" aria-labelledby="shop-owner-title">
+   <h2 id="shop-owner-title">Gestionar productos</h2>
+   <div id="shop-owner-editor" class="activity-list"></div>
+   <div id="shop-owner-products" class="activity-list"></div>
+  </section>
+</section>
+  </section></section>
   <p class="disclaimer">El símbolo $ es solo el formato visual de los puntos virtuales; no representa dinero ni se puede retirar. Las entregas se revisan antes de acreditar la recompensa.</p>
  </section>
 </main>

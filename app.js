@@ -2,6 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp, addDoc, updateDoc, runTransaction, increment } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { createShop } from "./shop.js?v=1";
+import { resetDashboardNavigation } from "./dashboard.js?v=1";
 
 let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
@@ -18,7 +19,11 @@ function msg(id,text,error=false){const el=$(id);if(!el)return;el.textContent=te
 async function attempt(step,operation){try{return await operation()}catch(e){e.message=step+" ("+(e.code||"error")+"): "+(e.message||"sin detalle");throw e}}
 function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/user-not-found":"Correo o contraseña incorrectos.","auth/wrong-password":"Correo o contraseña incorrectos.","auth/email-already-in-use":"No se pudo crear la cuenta con esos datos. Si ya tienes cuenta, inicia sesión.","auth/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","auth/invalid-email":"Escribe un correo válido.","auth/too-many-requests":"Demasiados intentos. Espera un momento e inténtalo de nuevo.","auth/network-request-failed":"No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.","auth/operation-not-allowed":"El acceso por correo no está habilitado en Firebase.","auth/unauthorized-domain":"Este dominio aún no está autorizado en Firebase.","app/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","functions/failed-precondition":"No se pudo completar: revisa el estado de la actividad, entrega o cuenta.","functions/permission-denied":"La cuenta no tiene permisos para esta operación.","functions/not-found":"No se encontró una cuenta o actividad activa.","functions/already-exists":"Ya existe una entrega pendiente o aprobada para esta actividad.","functions/resource-exhausted":"Se alcanzó un límite de uso.","functions/unauthenticated":"Inicia sesión y verifica tu correo.","functions/unavailable":"El servicio no está disponible por el momento."};return map[e.code]||((e?.code||e?.message)?`Error de Firebase (${e.code||"sin código"}): ${e.message||"revisa las reglas de acceso."}`:"No se pudo completar la operación. Inténtalo de nuevo.")}
 function showLogin(){$("auth-view").classList.remove("hidden");$("app-view").classList.add("hidden");$("user-area").classList.add("hidden")}
-function showDashboard(){$("auth-view").classList.add("hidden");$("app-view").classList.remove("hidden");$("user-area").classList.remove("hidden")}
+function showDashboard(){
+ resetDashboardNavigation({admin:hasAdminAccess(),owner:profile?.role==="owner"||isOwnerAccount(auth.currentUser)});
+ $("account-copy-status").textContent="";
+ $("auth-view").classList.add("hidden");$("app-view").classList.remove("hidden");$("user-area").classList.remove("hidden")
+}
 function showVerification(){showLogin();$("verify-actions").classList.remove("hidden")}
 function hideVerification(){$("verify-actions").classList.add("hidden")}
 function setMode(next){mode=next;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.tab===mode));$("auth-submit").textContent=mode==="login"?"Entrar":"Crear cuenta";$("password-reset").classList.toggle("hidden",mode!=="login");$("password").minLength=mode==="login"?8:12;$("password").maxLength=128;$("password").autocomplete=mode==="login"?"current-password":"new-password";$("password").placeholder=mode==="login"?"Tu contraseña":"12+ caracteres: mayúscula, minúscula, número y símbolo";msg("auth-message","");hideVerification()}
@@ -236,7 +241,7 @@ $("role-form").addEventListener("submit",async e=>{e.preventDefault();const subm
  msg("role-message","Acceso actualizado.");await loadAdminUsers();if(auth.currentUser)await handleSignedInUser(auth.currentUser)
  }catch(err){msg("role-message",errorText(err),true)}finally{submit.disabled=false}});
 $("transfer-form").addEventListener("submit",sendPoints);
-$("copy-account-id").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("account-id").value);msg("transfer-message","Número de cuenta copiado. Compártelo con quien te enviará puntos.")}catch(e){$("account-id").select();msg("transfer-message","Selecciona y copia el número manualmente.")}});
+$("copy-account-id").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("account-id").value);msg("account-copy-status","Número de cuenta copiado.")}catch(e){$("account-id").select();msg("account-copy-status","Selecciona y copia el número manualmente.")}});
 $("refresh").addEventListener("click",()=>refresh().catch(e=>msg("auth-message",errorText(e),true)));
 $("admin-refresh").addEventListener("click",()=>loadAdmin().catch(e=>msg("activity-message",errorText(e),true)));
 if(ready){authReady.then(()=>onAuthStateChanged(auth,user=>{void handleAuthState(user)})).catch(e=>msg("auth-message",errorText(e),true))}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.",true)}

@@ -10,3 +10,101 @@
 .issue-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.issue-field label{margin:12px 0 8px}.issue-form .message{align-self:center;margin:0}
 @media(max-width:740px){.issue-form{grid-template-columns:1fr}}
 .shop-details{white-space:pre-wrap;overflow-wrap:anywhere} #shop-owner label :is(input,textarea,select),#shop-catalog label textarea,#shop-my-orders label textarea,#shop-staff label :is(textarea,select){display:block;margin-top:6px}
+
+.dashboard-nav {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 6px;
+  padding: 8px;
+  margin-bottom: 22px;
+  background: #0e1929;
+  border: 1px solid #31425a;
+  border-radius: 14px;
+  box-shadow: 0 10px 25px #04081160;
+  --active-nav: #a5f36b;
+}
+.dashboard-nav button,
+.management-nav button {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #c8d3e3;
+  font: 700 13px 'DM Sans', sans-serif;
+  cursor: pointer;
+}
+.dashboard-nav button span {
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 16px;
+  line-height: 1;
+}
+.dashboard-nav button:hover,
+.management-nav button:hover { background: #233249; }
+.dashboard-nav button[aria-pressed="true"],
+.management-nav button[aria-pressed="true"] {
+  background: #233249;
+  border-color: var(--active-nav, #a5f36b);
+  color: #f5f8fc;
+}
+.dashboard-nav button:focus-visible,
+.management-nav button:focus-visible {
+  outline: 2px solid #eef5ff;
+  outline-offset: 2px;
+}
+.dashboard-view[hidden],
+.management-view[hidden],
+.dashboard-nav button[hidden],
+.management-nav button[hidden] { display: none; }
+.dashboard-view { min-width: 0; }
+.dashboard-view > .panel { margin-top: 0; }
+.home-account .account-id-box { margin-top: 0; }
+.home-account #account-id { font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.home-account #account-copy-status:empty { min-height: 0; margin: 0; }
+.management-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  scroll-margin-top: 82px;
+}
+.management-nav button { padding: 0 13px; border-color: #31425a; }
+.management-view { display: grid; gap: 16px; }
+.management-view > .panel { margin-top: 0; }
+.holiday-lights, .holiday-greeting { display: none; }
+.holiday-season .holiday-lights {
+  display: block;
+  height: 23px;
+  background:
+    radial-gradient(circle at 12px 12px, #ff8585 0 3px, #ff858554 4px, transparent 10px),
+    radial-gradient(circle at 38px 16px, #ffdc88 0 3px, #ffdc884d 4px, transparent 10px),
+    radial-gradient(circle at 64px 12px, #8be1ae 0 3px, #8be1ae54 4px, transparent 10px);
+  background-size: 78px 23px;
+  border-top: 1px solid #538064;
+}
+.holiday-season .holiday-greeting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 13px 16px;
+  color: #ffe0a2;
+  background: #3b212a;
+  border: 1px solid #74504a;
+  border-radius: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+.holiday-season .dashboard-nav { --active-nav: #ffdc88; }
+@media (max-width: 710px) {
+  .dashboard-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dashboard-nav button { font-size: 12px; min-width: 0; padding: 5px 2px; }
+  .dashboard-nav button span { display: block; margin: 0 0 3px; }
+  .management-nav { scroll-margin-top: 132px; }
+}
+@media (max-width: 370px) {
+  .dashboard-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .management-nav { scroll-margin-top: 182px; }
+}
