@@ -87,6 +87,7 @@ service cloud.firestore {
   function validTransferWallet(uid) {
    let id = request.resource.data.lastTransferId;
    let transferPath = /databases/$(database)/documents/transactions/$(id);
+   let transfer = getAfter(transferPath).data;
    return activeUser(request.auth.uid)
     && request.resource.data.ownerUid == uid
     && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId'])
@@ -96,10 +97,20 @@ service cloud.firestore {
     && request.resource.data.balance <= 9007199254740991
     && request.resource.data.updatedAt == request.time
     && id is string && existsAfter(transferPath)
-    && getAfter(transferPath).data.type == 'transfer'
-    && (uid == getAfter(transferPath).data.fromUid || uid == getAfter(transferPath).data.toUid)
-    && getAfter(transferPath).data.fromUid == request.auth.uid
-    && validTransferRecord(id,getAfter(transferPath).data);
+    && transfer.type == 'transfer'
+    && transfer.fromUid == request.auth.uid && transfer.toUid is string && transfer.toUid != transfer.fromUid
+    && transfer.participants == [transfer.fromUid,transfer.toUid]
+    && transfer.amount is int && transfer.amount >= 1 && transfer.amount <= 100000
+    && transfer.concept is string && transfer.concept.size() >= 1 && transfer.concept.size() <= 100
+    && transfer.status == 'completed' && transfer.createdAt == request.time
+    && activeRecipient(transfer.toUid)
+    && (uid == transfer.fromUid || uid == transfer.toUid)
+    && resource.data.balance is int
+    && (uid == transfer.fromUid
+      ? resource.data.balance >= transfer.amount
+        && request.resource.data.balance == resource.data.balance - transfer.amount
+      : resource.data.balance <= 9007199254740991 - transfer.amount
+        && request.resource.data.balance == resource.data.balance + transfer.amount);
   }
   function validReward(activityId, workerUid, amount) {
    let activityPath = /databases/$(database)/documents/activities/$(activityId);
