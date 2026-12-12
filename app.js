@@ -192,7 +192,7 @@ async function refresh(){
 }
 async function handleSignedInUser(user){
  profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
- const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
+ const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(amountLimit());$("issuance-limit-label").textContent=owner?"Cantidad de puntos (sin tope operativo para owner)":"Cantidad (1–100.000 puntos)";$("activity-reward").max=String(amountLimit());$("activity-reward-limit-label").textContent=owner?"Recompensa (hasta el máximo seguro de WorkerBank)":"Recompensa (1–100.000 puntos)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
  if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
