@@ -176,6 +176,7 @@ service cloud.firestore {
     && getAfter(submissionPath).data.status == 'approved'
     && getAfter(submissionPath).data.reviewedBy == request.auth.uid
     && exists(walletPath) && get(walletPath).data.balance is int
+    && get(walletPath).data.balance <= 9007199254740991 - amount
     && getAfter(walletPath).data.balance == get(walletPath).data.balance + amount
     && getAfter(walletPath).data.lastPayoutId == payoutId
     && existsAfter(payoutPath)
