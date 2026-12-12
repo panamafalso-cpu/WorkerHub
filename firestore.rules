@@ -59,6 +59,48 @@ service cloud.firestore {
     && data.active == true && data.createdBy == request.auth.uid
     && data.createdAt == request.time;
   }
+  function activeRecipient(uid) {
+   return exists(/databases/$(database)/documents/users/$(uid))
+    && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
+  }
+  function validTransferRecord(id, data) {
+   let fromPath = /databases/$(database)/documents/wallets/$(data.fromUid);
+   let toPath = /databases/$(database)/documents/wallets/$(data.toUid);
+   return data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','createdAt'])
+    && data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','createdAt'])
+    && data.type == 'transfer' && data.fromUid == request.auth.uid
+    && data.toUid is string && data.toUid != data.fromUid
+    && data.participants == [data.fromUid,data.toUid]
+    && data.amount is int && data.amount >= 1 && data.amount <= 100000
+    && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
+    && data.status == 'completed' && data.createdAt == request.time
+    && activeRecipient(data.toUid)
+    && exists(fromPath) && exists(toPath)
+    && get(fromPath).data.balance is int && get(toPath).data.balance is int
+    && get(fromPath).data.balance >= data.amount
+    && get(toPath).data.balance <= 9007199254740991 - data.amount
+    && getAfter(fromPath).data.balance == get(fromPath).data.balance - data.amount
+    && getAfter(toPath).data.balance == get(toPath).data.balance + data.amount
+    && getAfter(fromPath).data.lastTransferId == id
+    && getAfter(toPath).data.lastTransferId == id;
+  }
+  function validTransferWallet(uid) {
+   let id = request.resource.data.lastTransferId;
+   let transferPath = /databases/$(database)/documents/transactions/$(id);
+   return activeUser(request.auth.uid)
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastTransferId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastTransferId'])
+    && request.resource.data.balance is int && request.resource.data.balance >= 0
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && id is string && existsAfter(transferPath)
+    && getAfter(transferPath).data.type == 'transfer'
+    && (uid == getAfter(transferPath).data.fromUid || uid == getAfter(transferPath).data.toUid)
+    && getAfter(transferPath).data.fromUid == request.auth.uid
+    && validTransferRecord(id,getAfter(transferPath).data);
+  }
   function validReward(activityId, workerUid, amount) {
    let activityPath = /databases/$(database)/documents/activities/$(activityId);
    let submissionPath = /databases/$(database)/documents/activities/$(activityId)/submissions/$(workerUid);
@@ -117,7 +159,8 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data)));
-   allow update: if isAdmin()
+   allow update: if validTransferWallet(uid)
+    || (isAdmin()
     && request.resource.data.ownerUid == uid
     && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
@@ -130,7 +173,7 @@ service cloud.firestore {
       getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
       uid,
       getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
-    );
+    ));
    allow delete: if false;
   }
   match /activities/{activityId} {
@@ -155,7 +198,7 @@ service cloud.firestore {
   }
   match /transactions/{id} {
    allow read: if activeUser(request.auth.uid)
-    && resource.data.toUid == request.auth.uid;
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
    allow create: if isAdmin()
     && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
@@ -170,7 +213,9 @@ service cloud.firestore {
     && request.resource.data.issuedBy == request.auth.uid
     && request.resource.data.createdAt == request.time
     && id == request.resource.data.activityId + '_' + request.resource.data.toUid
-    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount);
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
    allow update, delete: if false;
   }
   match /dailyUsage/{id} { allow read, write: if false; }
