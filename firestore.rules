@@ -206,7 +206,11 @@ service cloud.firestore {
    return verifiedOwner(uid)
     && resource.data.status == 'active'
     && (!('accountNumber' in resource.data)
-     || (resource.data.accountNumber is string && resource.data.accountNumber.matches('^[0-9]{15}
+     || (resource.data.accountNumber is string
+      && resource.data.accountNumber.matches('^[0-9]{15}$')))
+    && number is string
+    && number.matches('^[0-9]{8}$')
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accountNumber'])
     && existsAfter(mappingPath)
     && getAfter(mappingPath).data.uid == uid;
   }
@@ -349,7 +353,512 @@ service cloud.firestore {
    allow get: if activeUser(request.auth.uid);
    allow list: if false;
    allow create: if verifiedOwner(request.auth.uid)
+    && number.matches('^[0-9]{8}
+    && request.resource.data.keys().hasOnly(['uid','createdAt'])
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
+   allow update, delete: if false;
+  }
+  match /wallets/{uid} {
+   allow get: if activeUser(uid);
+   allow list: if false;
+   allow create: if verifiedOwner(uid)
+    && validWallet(uid, request.resource.data)
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
+    || (isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    ));
+   allow delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
+   }
+  }
+  match /transactions/{id} {
+   allow read: if activeUser(request.auth.uid)
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
+   allow update, delete: if false;
+  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
+ }
+})
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accountNumber'])
+    && existsAfter(mappingPath)
+    && getAfter(mappingPath).data.uid == uid;
+  }
+  match /users/{uid} {
+   allow get: if verifiedOwner(uid) || isAdmin();
+   allow list: if isAdmin();
+   allow create: if verifiedOwner(uid)
+    && validUser(request.resource.data)
+    && existsAfter(/databases/$(database)/documents/wallets/$(uid))
+    && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
+   allow update: if validAccountNumberUpdate(uid)
+    || (isOwner() && uid == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role == 'owner'
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid)
+    || (isAdmin()
+    && resource.data.email != 'panamafalso@gmail.com'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role in ['user','admin']
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid);
+   allow delete: if false;
+  }
+  match /accountNumbers/{number} {
+   allow get: if activeUser(request.auth.uid);
+   allow list: if false;
+   allow create: if verifiedOwner(request.auth.uid)
     && number.matches('^[0-9]{15}$')
+    && request.resource.data.keys().hasAll(['uid','createdAt'])
+    && request.resource.data.keys().hasOnly(['uid','createdAt'])
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
+   allow update, delete: if false;
+  }
+  match /wallets/{uid} {
+   allow get: if activeUser(uid);
+   allow list: if false;
+   allow create: if verifiedOwner(uid)
+    && validWallet(uid, request.resource.data)
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
+    || (isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    ));
+   allow delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
+   }
+  }
+  match /transactions/{id} {
+   allow read: if activeUser(request.auth.uid)
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
+   allow update, delete: if false;
+  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
+ }
+})
+    && request.resource.data.keys().hasAll(['uid','createdAt'])
+    && request.resource.data.keys().hasOnly(['uid','createdAt'])
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
+   allow update, delete: if false;
+  }
+  match /wallets/{uid} {
+   allow get: if activeUser(uid);
+   allow list: if false;
+   allow create: if verifiedOwner(uid)
+    && validWallet(uid, request.resource.data)
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
+    || (isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    ));
+   allow delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
+   }
+  }
+  match /transactions/{id} {
+   allow read: if activeUser(request.auth.uid)
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
+   allow update, delete: if false;
+  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
+ }
+})))
+    && number is string
+    && number.matches('^[0-9]{8}
+    && existsAfter(mappingPath)
+    && getAfter(mappingPath).data.uid == uid;
+  }
+  match /users/{uid} {
+   allow get: if verifiedOwner(uid) || isAdmin();
+   allow list: if isAdmin();
+   allow create: if verifiedOwner(uid)
+    && validUser(request.resource.data)
+    && existsAfter(/databases/$(database)/documents/wallets/$(uid))
+    && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
+   allow update: if validAccountNumberUpdate(uid)
+    || (isOwner() && uid == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role == 'owner'
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid)
+    || (isAdmin()
+    && resource.data.email != 'panamafalso@gmail.com'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role in ['user','admin']
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid);
+   allow delete: if false;
+  }
+  match /accountNumbers/{number} {
+   allow get: if activeUser(request.auth.uid);
+   allow list: if false;
+   allow create: if verifiedOwner(request.auth.uid)
+    && number.matches('^[0-9]{15}$')
+    && request.resource.data.keys().hasAll(['uid','createdAt'])
+    && request.resource.data.keys().hasOnly(['uid','createdAt'])
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
+   allow update, delete: if false;
+  }
+  match /wallets/{uid} {
+   allow get: if activeUser(uid);
+   allow list: if false;
+   allow create: if verifiedOwner(uid)
+    && validWallet(uid, request.resource.data)
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
+    || (isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    ));
+   allow delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
+   }
+  }
+  match /transactions/{id} {
+   allow read: if activeUser(request.auth.uid)
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
+   allow update, delete: if false;
+  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
+ }
+})
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accountNumber'])
+    && existsAfter(mappingPath)
+    && getAfter(mappingPath).data.uid == uid;
+  }
+  match /users/{uid} {
+   allow get: if verifiedOwner(uid) || isAdmin();
+   allow list: if isAdmin();
+   allow create: if verifiedOwner(uid)
+    && validUser(request.resource.data)
+    && existsAfter(/databases/$(database)/documents/wallets/$(uid))
+    && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
+   allow update: if validAccountNumberUpdate(uid)
+    || (isOwner() && uid == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role == 'owner'
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid)
+    || (isAdmin()
+    && resource.data.email != 'panamafalso@gmail.com'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role in ['user','admin']
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid);
+   allow delete: if false;
+  }
+  match /accountNumbers/{number} {
+   allow get: if activeUser(request.auth.uid);
+   allow list: if false;
+   allow create: if verifiedOwner(request.auth.uid)
+    && number.matches('^[0-9]{15}$')
+    && request.resource.data.keys().hasAll(['uid','createdAt'])
+    && request.resource.data.keys().hasOnly(['uid','createdAt'])
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
+   allow update, delete: if false;
+  }
+  match /wallets/{uid} {
+   allow get: if activeUser(uid);
+   allow list: if false;
+   allow create: if verifiedOwner(uid)
+    && validWallet(uid, request.resource.data)
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
+    || (isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    ));
+   allow delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
+   }
+  }
+  match /transactions/{id} {
+   allow read: if activeUser(request.auth.uid)
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
+    || (request.resource.data.type == 'transfer'
+     && validTransferRecord(id,request.resource.data));
+   allow update, delete: if false;
+  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
+ }
+})
     && request.resource.data.keys().hasAll(['uid','createdAt'])
     && request.resource.data.keys().hasOnly(['uid','createdAt'])
     && request.resource.data.uid == request.auth.uid
