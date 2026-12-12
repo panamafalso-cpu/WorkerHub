@@ -8,7 +8,8 @@ Panel gratuito de puntos virtuales para actividades internas de WorkerHub. Ident
 - Saldo individual e historial privado de movimientos.
 - Creación y asignación de actividades con recompensa fija.
 - Entrega de evidencia, revisión y acreditación de una sola vez al aprobar.
-- Gestión de roles desde el panel de administración.
+- Gestión de roles y envío de enlaces de cambio de contraseña desde el panel de administración.
+- Restablecimiento de contraseña por correo para autoservicio.
 
 ## Arquitectura sin facturación
 
