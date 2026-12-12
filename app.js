@@ -23,6 +23,7 @@ function setMode(next){mode=next;document.querySelectorAll(".tab").forEach(t=>t.
 function el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
 function button(text,className,attrs={}){const b=el("button","button "+className,text);b.type="button";Object.entries(attrs).forEach(([k,v])=>b.setAttribute(k,v));return b}
 function dateText(value){return value?.toDate?.().toLocaleString("es-CO")||"—"}
+function moneyText(value){return "$"+Number(value||0).toLocaleString("es-CO")}
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.tab)));
 $("password-reset").addEventListener("click",async()=>{const email=$("email").value.trim().toLowerCase(),control=$("password-reset");if(!email){msg("auth-message","Escribe tu correo para recibir las instrucciones.",true);$("email").focus();return}if(!$("email").checkValidity()){msg("auth-message","Escribe un correo válido.",true);$("email").focus();return}control.disabled=true;try{await authReady;auth.languageCode="es";await sendPasswordResetEmail(auth,email);msg("auth-message","Si el correo corresponde a una cuenta, recibirás instrucciones para restablecer la contraseña.")}catch(e){if(["auth/user-not-found","auth/invalid-email"].includes(e.code)){msg("auth-message","Si el correo corresponde a una cuenta, recibirás instrucciones para restablecer la contraseña.")}else msg("auth-message","No se pudo solicitar el correo. Espera un momento e inténtalo de nuevo.",true)}finally{control.disabled=false}});
 
@@ -65,9 +66,9 @@ async function ensureProfileAndWallet(user){
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
  const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{const pages=await Promise.all([getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))),getDocs(query(collection(db,"transactions"),where("fromUid","==",user.uid),limit(100)))]);const entries=new Map();pages.forEach(page=>page.forEach(item=>entries.set(item.id,item)));result={empty:entries.size===0,docs:[...entries.values()]}}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
- $("balance").textContent=wallet.exists()?Number(wallet.data().balance||0).toLocaleString("es-CO"):"0";
+ $("balance").textContent=wallet.exists()?moneyText(wallet.data().balance||0):"0";
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
- result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":t.type==="admin_issuance"?"Crédito del admin":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+ result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":t.type==="admin_issuance"?"Crédito del admin":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
 }
 async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
@@ -98,7 +99,7 @@ async function loadActivities(){
  }catch(e){list.append(el("p","message error",errorText(e)))}
 }
 function renderWorkerActivity(task,submission){
- const card=el("article","activity-card"),top=el("div","activity-top"),main=el("div"),title=el("h3","",task.title),desc=el("p","",task.description),reward=el("span","reward",Number(task.reward).toLocaleString("es-CO")+" pts");
+ const card=el("article","activity-card"),top=el("div","activity-top"),main=el("div"),title=el("h3","",task.title),desc=el("p","",task.description),reward=el("span","reward",moneyText(task.reward)+" pts");
  main.append(title,desc);top.append(main,reward);card.append(top);
  if(submission){
   const statusName={pending:"En revisión",approved:"Aprobada · pagada",rejected:"Requiere cambios"}[submission.status]||submission.status;
@@ -156,7 +157,7 @@ async function loadAdminActivities(){
  }catch(e){activitiesBox.append(el("p","message error",errorText(e)));reviewBox.append(el("p","message error",errorText(e)))}
 }
 function renderAdminActivity(task){
- const card=el("article","activity-card"),top=el("div","activity-top"),body=el("div"),h=el("h3","",task.title),p=el("p","",task.description),reward=el("span","reward",Number(task.reward).toLocaleString("es-CO")+" pts");
+ const card=el("article","activity-card"),top=el("div","activity-top"),body=el("div"),h=el("h3","",task.title),p=el("p","",task.description),reward=el("span","reward",moneyText(task.reward)+" pts");
  body.append(h,p,el("span","status "+(task.active?"active":"inactive"),task.active?"Activa":"Cerrada"));
  const assignee=usersCache.find(u=>u.uid===task.assigneeUid);body.append(el("p","small muted",task.assigneeUid?"Asignada a "+(assignee?.email||"una cuenta"):"Asignada a todo el equipo"));
  top.append(body,reward);card.append(top);
@@ -164,7 +165,7 @@ function renderAdminActivity(task){
 }
 function renderReview(task,uid,data){
  const card=el("article","review-card"),top=el("div","activity-top"),summary=el("div"),name=el("h3","",data.email||uid);
- summary.append(name,el("p","",task.title+" · recompensa: "+Number(task.reward).toLocaleString("es-CO")+" pts"),el("p","",data.evidence));
+ summary.append(name,el("p","",task.title+" · recompensa: "+moneyText(task.reward)+" pts"),el("p","",data.evidence));
  if(data.evidenceUrl){const link=document.createElement("a");link.href=data.evidenceUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="evidence-url";link.textContent="Abrir evidencia";summary.append(link)}
  top.append(summary,el("span","status pending","Pendiente"));card.append(top);
  const note=document.createElement("input");note.maxLength=500;note.placeholder="Nota para la persona (opcional)";card.append(note);
