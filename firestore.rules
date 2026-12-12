@@ -90,7 +90,7 @@ service cloud.firestore {
    let entry = getAfter(entryPath).data;
    return isOwner()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.balance is int
@@ -139,7 +139,7 @@ service cloud.firestore {
    let transfer = getAfter(transferPath).data;
    return activeUser(request.auth.uid)
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId','lastPayoutId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId','lastPayoutId','lastAdminIssuanceId','lastShopAction'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastTransferId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastTransferId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0
@@ -214,7 +214,7 @@ service cloud.firestore {
    let payout = getAfter(payoutPath).data;
    return isAdmin() && !isOwner() && uid == request.auth.uid
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0 && request.resource.data.balance <= 9007199254740991
@@ -276,6 +276,99 @@ service cloud.firestore {
     && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountNumber == number;
    allow update, delete: if false;
   }
+  // Products contain the current offer. Orders preserve the offer and buyer's details.
+  function shopText(value, max) {
+   return value is string && value.size() >= 1 && value.size() <= max
+    && value.matches('(?s).*[^[:space:]].*');
+  }
+  function validShopProduct(data) {
+   let fields = ['name','description','instructions','price','active','updatedAt'];
+   return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+    && shopText(data.name,100) && shopText(data.description,1000)
+    && shopText(data.instructions,180)
+    && data.price is int && data.price >= 1 && data.price <= 9007199254740991
+    && data.active is bool && data.updatedAt == request.time;
+  }
+  function shopBalanceChanged(uid, orderId, kind, delta) {
+   let path = /databases/$(database)/documents/wallets/$(uid);
+   let previous = get(path).data;
+   let next = getAfter(path).data;
+   return previous.balance is int && next.balance is int
+    && next.balance == previous.balance + delta
+    && next.balance >= 0 && next.balance <= 9007199254740991
+    && next.lastShopAction == {'orderId':orderId,'kind':kind}
+    && next.updatedAt == request.time;
+  }
+  function validShopPurchase(orderId, data) {
+   let fields = ['buyerUid','buyerEmail','productId','productName','description','instructions','price','charge','details','status','createdAt'];
+   let productPath = /databases/$(database)/documents/shopProducts/$(data.productId);
+   let product = get(productPath).data;
+   return activeUser(request.auth.uid)
+    && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+    && data.buyerUid == request.auth.uid && data.buyerEmail == request.auth.token.email
+    && data.productId is string && data.productId.matches('^[A-Za-z0-9]{20}$')
+    && product.active == true && data.productName == product.name
+    && data.description == product.description && data.instructions == product.instructions
+    && data.price is int && data.price >= 1 && data.price <= 9007199254740991 && data.price == product.price
+    && data.charge is int && data.charge == (isOwner() ? 0 : data.price)
+    && shopText(data.details,2000)
+    && data.status == 'purchased' && data.createdAt == request.time
+    && (data.charge == 0 || shopBalanceChanged(data.buyerUid,orderId,'purchase',-data.charge));
+  }
+  function validShopRefundRequest() {
+   let fields = ['status','refundReason','requestedAt'];
+   let after = request.resource.data;
+   let changed = after.diff(resource.data).affectedKeys();
+   return activeUser(resource.data.buyerUid) && resource.data.status == 'purchased'
+    && changed.hasOnly(fields) && changed.hasAll(fields)
+    && after.status == 'refund_requested' && shopText(after.refundReason,1000)
+    && after.requestedAt == request.time;
+  }
+  function validShopRefundReview(orderId) {
+   let fields = ['status','reviewNote','reviewedBy','reviewedAt'];
+   let after = request.resource.data;
+   let changed = after.diff(resource.data).affectedKeys();
+   return isAdmin() && resource.data.status == 'refund_requested'
+    && changed.hasOnly(fields) && changed.hasAll(fields)
+    && after.reviewNote is string && after.reviewNote.size() <= 1000
+    && after.reviewedBy == request.auth.uid && after.reviewedAt == request.time
+    && (after.status == 'refund_rejected'
+     || (after.status == 'refunded' && (resource.data.charge == 0
+      || shopBalanceChanged(resource.data.buyerUid,orderId,'refund',resource.data.charge))));
+  }
+  function validShopWalletUpdate(uid) {
+   let after = request.resource.data;
+   let action = after.lastShopAction;
+   let orderPath = /databases/$(database)/documents/shopOrders/$(action.orderId);
+   let order = getAfter(orderPath).data;
+   let changed = after.diff(resource.data).affectedKeys();
+   return changed.hasOnly(['balance','updatedAt','lastShopAction'])
+    && changed.hasAll(['balance','updatedAt','lastShopAction'])
+    && after.ownerUid == uid && resource.data.ownerUid == uid
+    && after.balance is int && after.balance >= 0 && after.balance <= 9007199254740991
+    && resource.data.balance is int && after.updatedAt == request.time
+    && action.orderId is string && action.orderId.matches('^[A-Za-z0-9]{20}$')
+    && action == {'orderId':action.orderId,'kind':action.kind}
+    && order.buyerUid == uid && order.charge is int && order.charge > 0
+    && ((action.kind == 'purchase' && activeUser(uid) && !exists(orderPath)
+      && order.status == 'purchased' && order.createdAt == request.time
+      && after.balance == resource.data.balance - order.charge)
+     || (action.kind == 'refund' && isAdmin() && get(orderPath).data.status == 'refund_requested'
+      && order.status == 'refunded' && order.reviewedAt == request.time && order.reviewedBy == request.auth.uid
+      && after.balance == resource.data.balance + order.charge));
+  }
+  match /shopProducts/{productId} {
+   allow read: if activeUser(request.auth.uid) && (resource.data.active == true || isOwner());
+   allow create, update: if isOwner() && productId.matches('^[A-Za-z0-9]{20}$')
+    && validShopProduct(request.resource.data);
+   allow delete: if false;
+  }
+  match /shopOrders/{orderId} {
+   allow read: if activeUser(request.auth.uid) && (resource.data.buyerUid == request.auth.uid || isAdmin());
+   allow create: if orderId.matches('^[A-Za-z0-9]{20}$') && validShopPurchase(orderId,request.resource.data);
+   allow update: if validShopRefundRequest() || validShopRefundReview(orderId);
+   allow delete: if false;
+  }
   match /wallets/{uid} {
    allow get: if activeUser(uid);
    allow list: if false;
@@ -285,12 +378,14 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
-   allow update: if ('lastTransferId' in request.resource.data && validTransferWallet(uid))
+   allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastShopAction'])
+     && validShopWalletUpdate(uid))
+    || ('lastTransferId' in request.resource.data && validTransferWallet(uid))
     || ('lastAdminIssuanceId' in request.resource.data && validAdminIssuanceWallet(uid))
     || ('lastPayoutId' in request.resource.data && validActivityPaymentWallet(uid))
     || ('lastPayoutId' in request.resource.data && isAdmin()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int
     && request.resource.data.balance <= 9007199254740991
