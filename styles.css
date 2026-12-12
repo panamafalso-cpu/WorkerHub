@@ -108,3 +108,20 @@
   .dashboard-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .management-nav { scroll-margin-top: 182px; }
 }
+
+
+/* Marco de colores de WorkerHub */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  border: 3px solid transparent;
+  border-image: linear-gradient(135deg, #ff8585, #ffdc88, #8be1ae, #82baff, #ff8585) 1;
+}
+.dashboard-nav {
+  border: 2px solid transparent;
+  background: linear-gradient(#0e1929, #0e1929) padding-box,
+    linear-gradient(105deg, #ff8585, #ffdc88, #8be1ae, #82baff) border-box;
+}
