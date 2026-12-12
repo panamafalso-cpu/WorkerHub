@@ -9,12 +9,19 @@ service cloud.firestore {
     && exists(/databases/$(database)/documents/users/$(uid))
     && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
   }
+  function isOwner() {
+   return request.auth != null
+    && request.auth.token.email_verified == true
+    && request.auth.token.email == 'panamafalso@gmail.com'
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+  }
   function isAdmin() {
    return request.auth != null
     && request.auth.token.email_verified == true
     && exists(/databases/$(database)/documents/users/$(request.auth.uid))
     && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
-    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin','owner'] || isOwner());
   }
   function validUser(data) {
    return data.keys().hasAll(['email','displayName','role','status','createdAt'])
@@ -51,7 +58,7 @@ service cloud.firestore {
     && data.keys().hasOnly(['title','description','reward','assigneeUid','active','createdBy','createdAt'])
     && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
     && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
-    && data.reward is int && data.reward >= 1 && data.reward <= 100000
+    && data.reward is int && data.reward >= 1 && data.reward <= 9007199254740991 && (isOwner() || data.reward <= 100000)
     && (data.assigneeUid == null
      || (data.assigneeUid is string
       && exists(/databases/$(database)/documents/users/$(data.assigneeUid))
@@ -64,9 +71,10 @@ service cloud.firestore {
    return data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
     && data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
     && data.type == 'admin_issuance' && data.fromUid == null
-    && data.toUid is string && data.toUid != request.auth.uid
+    && data.toUid is string && (isOwner() || data.toUid != request.auth.uid)
     && data.participants == [data.toUid]
-    && data.amount is int && data.amount >= 1 && data.amount <= 100000
+    && data.amount is int && data.amount >= 1 && data.amount <= 9007199254740991
+    && (isOwner() || data.amount <= 100000)
     && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
     && data.status == 'completed' && data.issuedBy == request.auth.uid
     && data.createdAt == request.time
@@ -91,8 +99,9 @@ service cloud.firestore {
     && id is string && existsAfter(entryPath)
     && entry.type == 'admin_issuance'
     && entry.issuedBy == request.auth.uid
-    && entry.toUid == uid && uid != request.auth.uid
-    && entry.amount is int && entry.amount >= 1 && entry.amount <= 100000
+    && entry.toUid == uid && (isOwner() || uid != request.auth.uid)
+    && entry.amount is int && entry.amount >= 1 && entry.amount <= 9007199254740991
+    && (isOwner() || entry.amount <= 100000)
     && entry.concept is string && entry.concept.size() >= 1 && entry.concept.size() <= 100
     && entry.status == 'completed' && entry.createdAt == request.time
     && activeRecipient(uid)
@@ -159,7 +168,9 @@ service cloud.firestore {
    let walletPath = /databases/$(database)/documents/wallets/$(workerUid);
    let payoutId = activityId + '_' + workerUid;
    let payoutPath = /databases/$(database)/documents/transactions/$(payoutId);
-   return isAdmin() && workerUid != request.auth.uid
+   return isAdmin() && (isOwner() || workerUid != request.auth.uid)
+    && amount is int && amount >= 1 && amount <= 9007199254740991
+    && (isOwner() || amount <= 100000)
     && exists(activityPath) && get(activityPath).data.reward == amount
     && exists(submissionPath) && get(submissionPath).data.status == 'pending'
     && getAfter(submissionPath).data.status == 'approved'
@@ -176,7 +187,7 @@ service cloud.firestore {
   }
   function validAdminReview(activityId, uid) {
    return isAdmin()
-    && uid != request.auth.uid
+    && (isOwner() || uid != request.auth.uid)
     && resource.data.status == 'pending'
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote'])
     && request.resource.data.reviewedAt == request.time
@@ -207,12 +218,17 @@ service cloud.firestore {
     && existsAfter(/databases/$(database)/documents/wallets/$(uid))
     && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
    allow update: if validAccountNumberUpdate(uid)
+    || (isOwner() && uid == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role == 'owner'
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid)
     || (isAdmin()
+    && resource.data.email != 'panamafalso@gmail.com'
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
     && request.resource.data.role in ['user','admin']
     && request.resource.data.roleUpdatedAt == request.time
-    && request.resource.data.roleUpdatedBy == request.auth.uid
-    && (resource.data.email != 'panamafalso@gmail.com' || request.resource.data.role == 'admin'));
+    && request.resource.data.roleUpdatedBy == request.auth.uid);
    allow delete: if false;
   }
   match /accountNumbers/{number} {
