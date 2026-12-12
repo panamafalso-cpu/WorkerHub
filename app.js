@@ -75,7 +75,7 @@ async function sendPoints(event){
  const recipientNumber=$("recipient-number").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
  notice.textContent="";notice.classList.remove("error");
  if(!/^[0-9]{15}$/.test(recipientNumber)){msg("transfer-message","Escribe el número de cuenta de 15 dígitos.",true);return}
- if(!Number.isSafeInteger(amount)||amount<1||amount>100000){msg("transfer-message","Elige entre 1 y 100.000 puntos.",true);return}
+ if(!Number.isSafeInteger(amount)||amount<1||amount>amountLimit()){msg("transfer-message",isOwnerAccount(user)?"La cantidad debe estar entre 1 y el máximo seguro de WorkerBank.":"Elige entre 1 y 100.000 puntos.",true);return}
  submit.disabled=true;
  try{
   const account=await attempt("buscar cuenta destinataria",()=>getDoc(doc(db,"accountNumbers",recipientNumber)));if(!account.exists())throw new Error("No se encontró una cuenta con ese número.");const recipientUid=account.data().uid;if(recipientUid===user.uid)throw new Error("No puedes enviarte puntos a tu propia cuenta.");
@@ -193,7 +193,7 @@ async function refresh(){
 }
 async function handleSignedInUser(user){
  profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
- const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(amountLimit());$("issuance-limit-label").textContent=owner?"Cantidad ($ virtuales; sin tope operativo para owner)":"Cantidad ($ virtuales; 1–100.000 puntos)";$("activity-reward").max=String(amountLimit());$("activity-reward-limit-label").textContent=owner?"Recompensa ($ virtuales; hasta el máximo seguro de WorkerBank)":"Recompensa ($ virtuales; 1–100.000 puntos)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
+ const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("transfer-amount").max=String(amountLimit());$("transfer-limit-label").textContent=owner?"Cantidad ($ virtuales; sin tope operativo para owner)":"Cantidad de puntos ($ virtuales; 1–100.000)";$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(amountLimit());$("issuance-limit-label").textContent=owner?"Cantidad ($ virtuales; sin tope operativo para owner)":"Cantidad ($ virtuales; 1–100.000 puntos)";$("activity-reward").max=String(amountLimit());$("activity-reward-limit-label").textContent=owner?"Recompensa ($ virtuales; hasta el máximo seguro de WorkerBank)":"Recompensa ($ virtuales; 1–100.000 puntos)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
  if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
