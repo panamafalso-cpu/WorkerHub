@@ -28,12 +28,36 @@ $("logout").addEventListener("click",()=>signOut(auth));
 $("auth-logout").addEventListener("click",()=>signOut(auth));
 $("resend-verification").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión para reenviar la verificación.",true);return}await sendEmailVerification(user);msg("auth-message","Te enviamos otro correo de verificación.")}catch(e){msg("auth-message",errorText(e),true)}});
 $("verify-email").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión de nuevo después de verificar el correo.",true);return}await user.reload();await user.getIdToken(true);if(!user.emailVerified){msg("auth-message","Aún no aparece verificado. Revisa tu correo o solicita otro enlace.",true);return}await handleSignedInUser(user)}catch(e){msg("auth-message",errorText(e),true)}});
+function newAccountNumber(){const bytes=new Uint8Array(8);crypto.getRandomValues(bytes);let value=0n;for(const byte of bytes)value=(value<<8n)|BigInt(byte);return (100000000000000n+value%900000000000000n).toString()}
+async function ensureAccountNumber(user){
+ const userRef=doc(db,"users",user.uid);
+ for(let attemptNumber=0;attemptNumber<5;attemptNumber++){
+  const candidate=newAccountNumber();
+  const result=await runTransaction(db,async transaction=>{
+   const current=await transaction.get(userRef);if(!current.exists())throw new Error("No se encontró el perfil de la cuenta.");
+   const profileData=current.data();
+   if(profileData.accountNumber){
+    const numberRef=doc(db,"accountNumbers",profileData.accountNumber),mapping=await transaction.get(numberRef);
+    if(mapping.exists()&&mapping.data().uid!==user.uid)throw new Error("El número de cuenta está asociado a otro usuario.");
+    if(!mapping.exists())transaction.set(numberRef,{uid:user.uid,createdAt:serverTimestamp()});
+    return profileData.accountNumber;
+   }
+   const numberRef=doc(db,"accountNumbers",candidate),mapping=await transaction.get(numberRef);
+   if(mapping.exists())return null;
+   transaction.set(numberRef,{uid:user.uid,createdAt:serverTimestamp()});
+   transaction.update(userRef,{accountNumber:candidate});
+   return candidate;
+  });
+  if(result)return result;
+ }
+ throw new Error("No se pudo asignar un número de cuenta. Inténtalo de nuevo.");
+}
 async function ensureProfileAndWallet(user){
  const userRef=doc(db,"users",user.uid),walletRef=doc(db,"wallets",user.uid);let p=await attempt("leer perfil",()=>getDoc(userRef));
  if(!p.exists()){const batch=writeBatch(db),email=(user.email||"").trim().toLowerCase();batch.set(userRef,{email,displayName:email.split("@")[0].slice(0,40)||"Worker",role:"user",status:"active",createdAt:serverTimestamp()});batch.set(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()});await attempt("crear perfil y billetera",()=>batch.commit());p=await attempt("recargar perfil",()=>getDoc(userRef))}
  if(!p.exists()||p.data().status!=="active")throw new Error("Cuenta no habilitada. Contacta al administrador.");
  let w=await attempt("leer billetera",()=>getDoc(walletRef));if(!w.exists()){await attempt("crear billetera",()=>setDoc(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()}));w=await attempt("verificar billetera",()=>getDoc(walletRef))}
- if(!w.exists()||w.data().ownerUid!==user.uid)throw new Error("No se pudo preparar la billetera.");return p.data()
+ if(!w.exists()||w.data().ownerUid!==user.uid)throw new Error("No se pudo preparar la billetera.");const accountNumber=await attempt("preparar número de cuenta",()=>ensureAccountNumber(user));return {...p.data(),accountNumber}
 }
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
@@ -44,13 +68,13 @@ async function refreshBalanceAndHistory(){
 }
 async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
- const recipientUid=$("recipient-uid").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
+ const recipientNumber=$("recipient-number").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
  notice.textContent="";notice.classList.remove("error");
- if(!/^[A-Za-z0-9_-]{1,128}$/.test(recipientUid)){msg("transfer-message","Escribe un ID de cuenta válido.",true);return}
- if(recipientUid===user.uid){msg("transfer-message","No puedes enviarte puntos a tu propia cuenta.",true);return}
+ if(!/^[0-9]{15}$/.test(recipientNumber)){msg("transfer-message","Escribe el número de cuenta de 15 dígitos.",true);return}
  if(!Number.isSafeInteger(amount)||amount<1||amount>100000){msg("transfer-message","Elige entre 1 y 100.000 puntos.",true);return}
  submit.disabled=true;
  try{
+  const account=await attempt("buscar cuenta destinataria",()=>getDoc(doc(db,"accountNumbers",recipientNumber)));if(!account.exists())throw new Error("No se encontró una cuenta con ese número.");const recipientUid=account.data().uid;if(recipientUid===user.uid)throw new Error("No puedes enviarte puntos a tu propia cuenta.");
   const transferRef=doc(collection(db,"transactions")),fromRef=doc(db,"wallets",user.uid),toRef=doc(db,"wallets",recipientUid);
   const batch=writeBatch(db);
   batch.update(fromRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
@@ -164,7 +188,7 @@ async function refresh(){
  if(profile?.role==="admin")await loadAdmin()
 }
 async function handleSignedInUser(user){
- profile=await ensureProfileAndWallet(user);$("account-id").value=user.uid;$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
+ profile=await ensureProfileAndWallet(user);$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
  const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
