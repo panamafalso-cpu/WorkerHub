@@ -122,7 +122,7 @@ service cloud.firestore {
     && data.type == 'transfer' && data.fromUid == request.auth.uid
     && data.toUid is string && data.toUid != data.fromUid
     && data.participants == [data.fromUid,data.toUid]
-    && data.amount is int && data.amount >= 1 && data.amount <= 100000
+    && data.amount is int && data.amount >= 1 && (isOwner() || data.amount <= 100000)
     && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
     && data.status == 'completed' && data.createdAt == request.time
     && activeRecipient(data.toUid)
@@ -151,7 +151,7 @@ service cloud.firestore {
     && transfer.type == 'transfer'
     && transfer.fromUid == request.auth.uid && transfer.toUid is string && transfer.toUid != transfer.fromUid
     && transfer.participants == [transfer.fromUid,transfer.toUid]
-    && transfer.amount is int && transfer.amount >= 1 && transfer.amount <= 100000
+    && transfer.amount is int && transfer.amount >= 1 && (isOwner() || transfer.amount <= 100000)
     && transfer.concept is string && transfer.concept.size() >= 1 && transfer.concept.size() <= 100
     && transfer.status == 'completed' && transfer.createdAt == request.time
     && activeRecipient(transfer.toUid)
