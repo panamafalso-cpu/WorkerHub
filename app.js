@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebas
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp, addDoc, updateDoc, runTransaction, increment } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
-let auth,db,profile,mode="login",registrationTask=null,usersCache=[];
+let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 let authReady=Promise.resolve();
@@ -10,7 +10,8 @@ if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseA
 const $=id=>document.getElementById(id);
 const isOwnerAccount=user=>(user?.email||"").trim().toLowerCase()==="panamafalso@gmail.com";
 const hasAdminAccess=()=>profile?.role==="admin"||profile?.role==="owner"||isOwnerAccount(auth?.currentUser);
-const amountLimit=()=>isOwnerAccount(auth?.currentUser)?Number.MAX_SAFE_INTEGER:100000;
+const amountLimit=()=>hasAdminAccess()?Number.MAX_SAFE_INTEGER:1000000;
+const transferLimit=()=>isOwnerAccount(auth?.currentUser)||profile?.role==="admin"?Number.MAX_SAFE_INTEGER:1000000;
 const strongPassword=p=>p.length>=12&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
 function msg(id,text,error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle("error",error)}
 async function attempt(step,operation){try{return await operation()}catch(e){e.message=step+" ("+(e.code||"error")+"): "+(e.message||"sin detalle");throw e}}
@@ -66,22 +67,22 @@ async function ensureProfileAndWallet(user){
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
  const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{const pages=await Promise.all([getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))),getDocs(query(collection(db,"transactions"),where("fromUid","==",user.uid),limit(100)))]);const entries=new Map();pages.forEach(page=>page.forEach(item=>entries.set(item.id,item)));result={empty:entries.size===0,docs:[...entries.values()]}}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
- $("balance").textContent=wallet.exists()?moneyText(wallet.data().balance||0):"0";
+ currentWalletBalance=wallet.exists()?Number(wallet.data().balance||0):0;$("balance").textContent=isOwnerAccount(user)?"∞":moneyText(currentWalletBalance);
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
- result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":t.type==="admin_issuance"?"Crédito del admin":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+ result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming,tr=el("tr");const label=t.type==="activity_reward"?(incoming?"Recompensa recibida":"Recompensa pagada"):t.type==="admin_issuance"?"Crédito del admin":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
 }
 async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
  const recipientNumber=$("recipient-number").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
  notice.textContent="";notice.classList.remove("error");
  if(!/^[0-9]{15}$/.test(recipientNumber)){msg("transfer-message","Escribe el número de cuenta de 15 dígitos.",true);return}
- if(!Number.isSafeInteger(amount)||amount<1||amount>amountLimit()){msg("transfer-message",isOwnerAccount(user)?"La cantidad debe estar entre 1 y el máximo seguro de WorkerBank.":"Elige entre 1 y 100.000 puntos.",true);return}
+ if(!Number.isSafeInteger(amount)||amount<1||amount>transferLimit()||(!isOwnerAccount(user)&&amount>currentWalletBalance)){msg("transfer-message",isOwnerAccount(user)?"La cantidad debe estar entre 1 y el máximo seguro de WorkerBank.":amount>currentWalletBalance?"No tienes saldo suficiente.":"El máximo por envío es $1.000.000.",true);return}
  submit.disabled=true;
  try{
   const account=await attempt("buscar cuenta destinataria",()=>getDoc(doc(db,"accountNumbers",recipientNumber)));if(!account.exists())throw new Error("No se encontró una cuenta con ese número.");const recipientUid=account.data().uid;if(recipientUid===user.uid)throw new Error("No puedes enviarte puntos a tu propia cuenta.");
   const transferRef=doc(collection(db,"transactions")),fromRef=doc(db,"wallets",user.uid),toRef=doc(db,"wallets",recipientUid);
   const batch=writeBatch(db);
-  batch.update(fromRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
+  if(isOwnerAccount(user))batch.update(fromRef,{updatedAt:serverTimestamp(),lastTransferId:transferRef.id});else batch.update(fromRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
   batch.update(toRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
   batch.set(transferRef,{type:"transfer",fromUid:user.uid,toUid:recipientUid,participants:[user.uid,recipientUid],amount,concept,status:"completed",createdAt:serverTimestamp()});
   await attempt("enviar puntos",()=>batch.commit());
@@ -173,13 +174,17 @@ function renderReview(task,uid,data){
  async function review(decision,control){control.disabled=true;approve.disabled=true;reject.disabled=true;try{
   const activityRef=doc(db,"activities",task.id),submissionRef=doc(db,"activities",task.id,"submissions",uid);
   await runTransaction(db,async transaction=>{
-   const [activitySnap,submissionSnap]=await Promise.all([transaction.get(activityRef),transaction.get(submissionRef)]);
+   const ownerApprover=isOwnerAccount(auth.currentUser),payerRef=doc(db,"wallets",auth.currentUser.uid),reads=[transaction.get(activityRef),transaction.get(submissionRef)];
+   if(decision==="approved"&&!ownerApprover)reads.push(transaction.get(payerRef));
+   const [activitySnap,submissionSnap,payerSnap]=await Promise.all(reads);
    if(!activitySnap.exists()||!submissionSnap.exists()||submissionSnap.data().status!=="pending")throw new Error("La entrega ya fue revisada o no existe.");
    const activity=activitySnap.data(),reward=activity.reward,payoutId=task.id+"_"+uid;
    if(decision==="approved"){
-    if(!Number.isSafeInteger(reward)||reward<1||reward>amountLimit())throw new Error("La recompensa de la actividad no es válida.");
+    if(!Number.isSafeInteger(reward)||reward<1||reward>Number.MAX_SAFE_INTEGER)throw new Error("La recompensa de la actividad no es válida.");
+    if(!ownerApprover&&(!payerSnap?.exists()||Number(payerSnap.data().balance||0)<reward))throw new Error("Saldo insuficiente. La recompensa se descuenta de tu saldo de admin.");
+    if(!ownerApprover)transaction.update(payerRef,{balance:increment(-reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
     transaction.update(doc(db,"wallets",uid),{balance:increment(reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
-    transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:null,toUid:uid,participants:[uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
+    transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:auth.currentUser.uid,toUid:uid,participants:[auth.currentUser.uid,uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
    }
    transaction.update(submissionRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid,reviewNote:note.value.trim()});
   });
@@ -193,7 +198,7 @@ async function refresh(){
 }
 async function handleSignedInUser(user){
  profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
- const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("transfer-amount").max=String(amountLimit());$("transfer-limit-label").textContent=owner?"Cantidad ($ virtuales; sin tope operativo para owner)":"Cantidad de puntos ($ virtuales; 1–100.000)";$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(amountLimit());$("issuance-limit-label").textContent=owner?"Cantidad ($ virtuales; sin tope operativo para owner)":"Cantidad ($ virtuales; 1–100.000 puntos)";$("activity-reward").max=String(amountLimit());$("activity-reward-limit-label").textContent=owner?"Recompensa ($ virtuales; hasta el máximo seguro de WorkerBank)":"Recompensa ($ virtuales; 1–100.000 puntos)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
+ const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("transfer-amount").max=String(transferLimit());$("transfer-limit-label").textContent=owner?"Cantidad ($ virtuales; saldo ∞)":admin?"Cantidad ($ virtuales; hasta tu saldo)":"Cantidad ($ virtuales; máximo $1.000.000 por envío)";$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(Number.MAX_SAFE_INTEGER);$("issuance-limit-label").textContent=owner?"Cantidad para crear puntos ($ virtuales)":"Solo el owner puede crear puntos";$("issuance-panel").classList.toggle("hidden",!owner);$("activity-reward").max=String(Number.MAX_SAFE_INTEGER);$("activity-reward-limit-label").textContent="Recompensa ($ virtuales; paga el admin que aprueba)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
  if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
@@ -209,10 +214,10 @@ $("create-activity-form").addEventListener("submit",async e=>{e.preventDefault()
  e.target.reset();msg("activity-message","Actividad publicada.");await loadAdminActivities();await loadActivities()
  }catch(err){msg("activity-message",errorText(err),true)}finally{submit.disabled=false}});
 $("issue-points-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
- if(!hasAdminAccess())throw new Error("Solo un administrador puede acreditar puntos.");
+ if(!isOwnerAccount(auth.currentUser))throw new Error("Solo el owner puede acreditar puntos sin actividad.");
  const target=usersCache.find(u=>u.email===$("issuance-user").value);if(!target||target.status!=="active")throw new Error("Selecciona una cuenta activa.");
  if(target.uid===auth.currentUser.uid&&!isOwnerAccount(auth.currentUser))throw new Error("Solo el owner puede acreditarse puntos a sí mismo.");
- const amount=Number($("issuance-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>amountLimit())throw new Error(`La cantidad supera el límite de ${amountLimit().toLocaleString("es-CO")} puntos.`);
+ const amount=Number($("issuance-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>Number.MAX_SAFE_INTEGER)throw new Error("La cantidad debe estar entre 1 y el máximo seguro.");
  const concept=$("issuance-concept").value.trim()||(isOwnerAccount(auth.currentUser)?"Emisión del owner":"Emisión administrativa");
  const entryRef=doc(collection(db,"transactions")),walletRef=doc(db,"wallets",target.uid),batch=writeBatch(db);
  batch.update(walletRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastAdminIssuanceId:entryRef.id});
