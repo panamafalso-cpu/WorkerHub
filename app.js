@@ -3,31 +3,135 @@ import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, on
 import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-functions.js";
 
-let auth,db,functions,profile,mode="login",registrationTask=null;
-const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
+let auth,db,functions,profile,mode="login",registrationTask=null,usersCache=[];
+const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8L8rO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 let authReady=Promise.resolve();
 if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);functions=getFunctions(firebaseApp,"us-central1");authReady=setPersistence(auth,browserSessionPersistence);}
 const $=id=>document.getElementById(id);
 const strongPassword=p=>p.length>=12&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
-function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.toggle("error",error)}
-function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/user-not-found":"Correo o contraseña incorrectos.","auth/wrong-password":"Correo o contraseña incorrectos.","auth/email-already-in-use":"No se pudo crear la cuenta con esos datos. Si ya tienes cuenta, inicia sesión.","auth/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","auth/invalid-email":"Escribe un correo válido.","auth/too-many-requests":"Demasiados intentos. Espera un momento e inténtalo de nuevo.","auth/network-request-failed":"No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.","auth/operation-not-allowed":"El acceso por correo no está habilitado en Firebase.","auth/unauthorized-domain":"Este dominio aún no está autorizado en Firebase.","app/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","functions/failed-precondition":"No se pudo completar: revisa el saldo y el estado de la cuenta.","functions/permission-denied":"La cuenta no tiene permisos para esta operación.","functions/not-found":"No se encontró una cuenta activa con ese correo.","functions/resource-exhausted":"Se alcanzó el límite diario.","functions/unauthenticated":"Inicia sesión y verifica tu correo.","functions/unavailable":"El servicio no está disponible por el momento."};return map[e.code]||"No se pudo completar la operación. Inténtalo de nuevo."}
+function msg(id,text,error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle("error",error)}
+function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/user-not-found":"Correo o contraseña incorrectos.","auth/wrong-password":"Correo o contraseña incorrectos.","auth/email-already-in-use":"No se pudo crear la cuenta con esos datos. Si ya tienes cuenta, inicia sesión.","auth/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","auth/invalid-email":"Escribe un correo válido.","auth/too-many-requests":"Demasiados intentos. Espera un momento e inténtalo de nuevo.","auth/network-request-failed":"No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.","auth/operation-not-allowed":"El acceso por correo no está habilitado en Firebase.","auth/unauthorized-domain":"Este dominio aún no está autorizado en Firebase.","app/weak-password":"Usa al menos 12 caracteres con mayúsculas, minúsculas, números y símbolos.","functions/failed-precondition":"No se pudo completar: revisa el estado de la actividad, entrega o cuenta.","functions/permission-denied":"La cuenta no tiene permisos para esta operación.","functions/not-found":"No se encontró una cuenta o actividad activa.","functions/already-exists":"Ya existe una entrega pendiente o aprobada para esta actividad.","functions/resource-exhausted":"Se alcanzó un límite de uso.","functions/unauthenticated":"Inicia sesión y verifica tu correo.","functions/unavailable":"El servicio no está disponible por el momento."};return map[e.code]||"No se pudo completar la operación. Inténtalo de nuevo."}
 function showLogin(){$("auth-view").classList.remove("hidden");$("app-view").classList.add("hidden");$("user-area").classList.add("hidden")}
 function showDashboard(){$("auth-view").classList.add("hidden");$("app-view").classList.remove("hidden");$("user-area").classList.remove("hidden")}
 function showVerification(){showLogin();$("verify-actions").classList.remove("hidden")}
 function hideVerification(){$("verify-actions").classList.add("hidden")}
 function setMode(next){mode=next;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.tab===mode));$("auth-submit").textContent=mode==="login"?"Entrar":"Crear cuenta";$("password").minLength=mode==="login"?8:12;$("password").maxLength=128;$("password").autocomplete=mode==="login"?"current-password":"new-password";$("password").placeholder=mode==="login"?"Tu contraseña":"12+ caracteres: mayúscula, minúscula, número y símbolo";msg("auth-message","");hideVerification()}
+function el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
+function button(text,className,attrs={}){const b=el("button","button "+className,text);b.type="button";Object.entries(attrs).forEach(([k,v])=>b.setAttribute(k,v));return b}
+function dateText(value){return value?.toDate?.().toLocaleString("es-CO")||"—"}
+function call(name,data){return httpsCallable(functions,name)(data)}
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.tab)));
-$("auth-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("auth-submit");button.disabled=true;try{if(!ready)throw new Error("Firebase no está configurado.");await authReady;const email=$("email").value.trim().toLowerCase(),password=$("password").value;if(mode==="register"){if(!strongPassword(password))throw {code:"app/weak-password"};registrationTask=(async()=>{const credential=await createUserWithEmailAndPassword(auth,email,password);await sendEmailVerification(credential.user);return credential.user})();await registrationTask;showVerification();msg("auth-message","Cuenta creada. Verifica tu correo antes de entrar; el perfil y la billetera se crearán al primer acceso verificado.")}else{await signInWithEmailAndPassword(auth,email,password)}}catch(e){msg("auth-message",errorText(e),true)}finally{registrationTask=null;button.disabled=false}});
+$("auth-form").addEventListener("submit",async e=>{e.preventDefault();const btn=$("auth-submit");btn.disabled=true;try{if(!ready)throw new Error("Firebase no está configurado.");await authReady;const email=$("email").value.trim().toLowerCase(),password=$("password").value;if(mode==="register"){if(!strongPassword(password))throw {code:"app/weak-password"};registrationTask=(async()=>{const credential=await createUserWithEmailAndPassword(auth,email,password);await sendEmailVerification(credential.user);return credential.user})();await registrationTask;showVerification();msg("auth-message","Cuenta creada. Verifica tu correo y vuelve a iniciar sesión para activar el perfil.")}else{await signInWithEmailAndPassword(auth,email,password)}}catch(e){msg("auth-message",errorText(e),true)}finally{registrationTask=null;btn.disabled=false}});
 $("logout").addEventListener("click",()=>signOut(auth));
 $("auth-logout").addEventListener("click",()=>signOut(auth));
 $("resend-verification").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión para reenviar la verificación.",true);return}await sendEmailVerification(user);msg("auth-message","Te enviamos otro correo de verificación.")}catch(e){msg("auth-message",errorText(e),true)}});
 $("verify-email").addEventListener("click",async()=>{try{const user=auth.currentUser;if(!user){msg("auth-message","Inicia sesión de nuevo después de verificar el correo.",true);return}await user.reload();await user.getIdToken(true);if(!user.emailVerified){msg("auth-message","Aún no aparece verificado. Revisa tu correo o solicita otro enlace.",true);return}await handleSignedInUser(user)}catch(e){msg("auth-message",errorText(e),true)}});
-async function ensureProfileAndWallet(user){const userRef=doc(db,"users",user.uid),walletRef=doc(db,"wallets",user.uid);let p=await getDoc(userRef);if(!p.exists()){const batch=writeBatch(db),email=(user.email||"").trim().toLowerCase();batch.set(userRef,{email,displayName:email.split("@")[0].slice(0,40)||"Worker",role:"user",status:"active",createdAt:serverTimestamp()});batch.set(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()});await batch.commit();p=await getDoc(userRef)}if(!p.exists()||p.data().status!=="active")throw new Error("Cuenta no habilitada. Contacta al administrador.");let w=await getDoc(walletRef);if(!w.exists()){await setDoc(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()});w=await getDoc(walletRef)}if(!w.exists()||w.data().ownerUid!==user.uid)throw new Error("No se pudo preparar la billetera.");return p.data()}
-async function refresh(){const w=await getDoc(doc(db,"wallets",auth.currentUser.uid));$("balance").textContent=w.exists()?Number(w.data().balance||0).toLocaleString("es-CO"):"0";const q=query(collection(db,"transactions"),where("participants","array-contains",auth.currentUser.uid),orderBy("createdAt","desc"),limit(30));const result=await getDocs(q),body=$("history");body.replaceChildren();if(result.empty){body.innerHTML='<tr><td colspan="4" class="empty">Todavía no hay movimientos.</td></tr>';return}result.forEach(s=>{const t=s.data(),incoming=t.toUid===auth.currentUser.uid,positive=incoming||t.type==="issuance",tr=document.createElement("tr");[incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado",t.concept||"—",t.createdAt?.toDate?.().toLocaleString("es-CO")||"—",(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=(positive?"positive":"negative")+" right";tr.append(td)});body.append(tr)})}
-async function handleSignedInUser(user){profile=await ensureProfileAndWallet(user);$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()}
-async function handleAuthState(user){if(!user){profile=null;hideVerification();showLogin();return}if(registrationTask){try{await registrationTask}catch{return}}try{await user.reload();await user.getIdToken(true)}catch(e){msg("auth-message",errorText(e),true);return}if(!user.emailVerified){profile=null;showVerification();msg("auth-message","Verifica tu correo para proteger la cuenta y habilitar el acceso a los datos.");return}try{hideVerification();await handleSignedInUser(user)}catch(e){profile=null;showLogin();msg("auth-message",errorText(e),true)}}
-$("refresh").addEventListener("click",()=>refresh().catch(e=>alert(errorText(e))));
-$("transfer-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>500)throw new Error("La transferencia debe ser de 1 a 500 puntos.");const fn=httpsCallable(functions,"transferPoints");await fn({recipientEmail:$("recipient").value.trim().toLowerCase(),amount,concept:$("concept").value.trim()||"Transferencia"});e.target.reset();msg("transfer-message","Transferencia realizada.");await refresh()}catch(e){msg("transfer-message",errorText(e),true)}});
-$("issue-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("issue-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>10000)throw new Error("La emisión debe ser de 1 a 10.000 puntos.");const fn=httpsCallable(functions,"issuePoints");await fn({recipientEmail:$("issue-recipient").value.trim().toLowerCase(),amount,concept:$("issue-concept").value.trim()});e.target.reset();msg("issue-message","Puntos emitidos correctamente.");await refresh()}catch(e){msg("issue-message",errorText(e),true)}});
+async function ensureProfileAndWallet(user){
+ const userRef=doc(db,"users",user.uid),walletRef=doc(db,"wallets",user.uid);let p=await getDoc(userRef);
+ if(!p.exists()){const batch=writeBatch(db),email=(user.email||"").trim().toLowerCase();batch.set(userRef,{email,displayName:email.split("@")[0].slice(0,40)||"Worker",role:"user",status:"active",createdAt:serverTimestamp()});batch.set(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()});await batch.commit();p=await getDoc(userRef)}
+ if(!p.exists()||p.data().status!=="active")throw new Error("Cuenta no habilitada. Contacta al administrador.");
+ let w=await getDoc(walletRef);if(!w.exists()){await setDoc(walletRef,{ownerUid:user.uid,balance:0,updatedAt:serverTimestamp()});w=await getDoc(walletRef)}
+ if(!w.exists()||w.data().ownerUid!==user.uid)throw new Error("No se pudo preparar la billetera.");return p.data()
+}
+async function refreshBalanceAndHistory(){
+ const user=auth.currentUser;if(!user)return;
+ const [wallet,result]=await Promise.all([getDoc(doc(db,"wallets",user.uid)),getDocs(query(collection(db,"transactions"),where("participants","array-contains",user.uid),orderBy("createdAt","desc"),limit(30)))]);
+ $("balance").textContent=wallet.exists()?Number(wallet.data().balance||0).toLocaleString("es-CO"):"0";
+ const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
+ result.forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="issuance"||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+}
+async function loadActivities(){
+ const uid=auth.currentUser.uid,list=$("activities-list");list.replaceChildren();
+ try{
+  const queries=[query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",null),orderBy("createdAt","desc"),limit(50)),query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",uid),orderBy("createdAt","desc"),limit(50))];
+  const results=await Promise.all(queries.map(getDocs)),all=new Map();results.forEach(s=>s.forEach(d=>all.set(d.id,{id:d.id,...d.data()})));
+  if(!all.size){list.append(el("p","empty","Todavía no tienes actividades asignadas."));return}
+  const submissions=await Promise.all([...all.values()].map(async task=>{const snap=await getDoc(doc(db,"activities",task.id,"submissions",uid));return [task.id,snap.exists()?snap.data():null]}));
+  const byTask=new Map(submissions);[...all.values()].sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0)).forEach(task=>list.append(renderWorkerActivity(task,byTask.get(task.id))))
+ }catch(e){list.append(el("p","message error",errorText(e)))}
+}
+function renderWorkerActivity(task,submission){
+ const card=el("article","activity-card"),top=el("div","activity-top"),main=el("div"),title=el("h3","",task.title),desc=el("p","",task.description),reward=el("span","reward",Number(task.reward).toLocaleString("es-CO")+" pts");
+ main.append(title,desc);top.append(main,reward);card.append(top);
+ if(submission){
+  const statusName={pending:"En revisión",approved:"Aprobada · pagada",rejected:"Requiere cambios"}[submission.status]||submission.status;
+  card.append(el("span","status "+submission.status,statusName));
+  if(submission.reviewNote)card.append(el("p","", "Nota del revisor: "+submission.reviewNote));
+ }
+ if(!submission||submission.status==="rejected"){
+  const form=el("form"),label1=el("label","","Cuéntanos qué completaste"),evidence=document.createElement("textarea");evidence.required=true;evidence.maxLength=2000;evidence.rows=3;evidence.placeholder="Describe brevemente el trabajo realizado";
+  const label2=el("label","","Enlace de evidencia (opcional)"),url=document.createElement("input");url.type="url";url.maxLength=500;url.placeholder="https://…";
+  const submit=el("button","button primary full","Enviar entrega");submit.type="submit";const message=el("p","message");
+  form.append(label1,evidence,label2,url,submit,message);form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;try{await call("submitActivity",{activityId:task.id,evidence:evidence.value,evidenceUrl:url.value});message.textContent="Entrega enviada para revisión.";await refresh()}catch(e){message.textContent=errorText(e);message.classList.add("error")}finally{submit.disabled=false}});card.append(form)
+ }
+ return card
+}
+async function loadAdmin(){
+ if(profile?.role!=="admin")return;
+ await Promise.all([loadAdminUsers(),loadAdminActivities()])
+}
+async function loadAdminUsers(){
+ try{
+  const result=await getDocs(query(collection(db,"users"),orderBy("email"),limit(200)));
+  usersCache=result.docs.map(d=>({uid:d.id,...d.data()}));const assignee=$("activity-assignee"),roleUser=$("role-user"),directory=$("user-directory");
+  assignee.replaceChildren(new Option("Todo el equipo",""));roleUser.replaceChildren(new Option("Selecciona una cuenta",""));
+  directory.replaceChildren();
+  usersCache.filter(u=>u.status==="active").forEach(u=>{
+   const label=u.email||u.displayName||u.uid;
+   assignee.add(new Option(label,u.email||""));roleUser.add(new Option(label+" · "+(u.role==="admin"?"admin":"usuario"),u.email||""));
+   const row=el("div","user-row");row.append(el("span","",label),el("span","status "+(u.role==="admin"?"active":""),u.role==="admin"?"ADMIN":"USUARIO"));directory.append(row)
+  });
+  if(!usersCache.length)directory.append(el("p","empty","No hay cuentas disponibles."));
+ }catch(e){$("user-directory").replaceChildren(el("p","message error",errorText(e)))}
+}
+async function loadAdminActivities(){
+ const activitiesBox=$("admin-activities"),reviewBox=$("review-list");activitiesBox.replaceChildren();reviewBox.replaceChildren();
+ try{
+  const result=await getDocs(query(collection(db,"activities"),orderBy("createdAt","desc"),limit(50)));
+  if(result.empty)activitiesBox.append(el("p","empty","Aún no hay actividades publicadas."));
+  for(const snap of result.docs){
+   const task={id:snap.id,...snap.data()};activitiesBox.append(renderAdminActivity(task));
+   const submissions=await getDocs(query(collection(db,"activities",task.id,"submissions"),where("status","==","pending"),orderBy("submittedAt","desc"),limit(30)));
+   submissions.forEach(s=>reviewBox.append(renderReview(task,s.id,s.data())))
+  }
+  if(!reviewBox.children.length)reviewBox.append(el("p","empty","No hay entregas pendientes de revisión."));
+ }catch(e){activitiesBox.append(el("p","message error",errorText(e)));reviewBox.append(el("p","message error",errorText(e)))}
+}
+function renderAdminActivity(task){
+ const card=el("article","activity-card"),top=el("div","activity-top"),body=el("div"),h=el("h3","",task.title),p=el("p","",task.description),reward=el("span","reward",Number(task.reward).toLocaleString("es-CO")+" pts");
+ body.append(h,p,el("span","status "+(task.active?"active":"inactive"),task.active?"Activa":"Cerrada"));
+ const assignee=usersCache.find(u=>u.uid===task.assigneeUid);body.append(el("p","small muted",task.assigneeUid?"Asignada a "+(assignee?.email||"una cuenta"):"Asignada a todo el equipo"));
+ top.append(body,reward);card.append(top);
+ const toggle=button(task.active?"Cerrar actividad":"Reabrir actividad",task.active?"quiet":"primary");toggle.addEventListener("click",async()=>{toggle.disabled=true;try{await call("setActivityActive",{activityId:task.id,active:!task.active});await loadAdminActivities()}catch(e){alert(errorText(e));toggle.disabled=false}});card.append(toggle);return card
+}
+function renderReview(task,uid,data){
+ const card=el("article","review-card"),top=el("div","activity-top"),summary=el("div"),name=el("h3","",data.email||uid);
+ summary.append(name,el("p","",task.title+" · recompensa: "+Number(task.reward).toLocaleString("es-CO")+" pts"),el("p","",data.evidence));
+ if(data.evidenceUrl){const link=document.createElement("a");link.href=data.evidenceUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="evidence-url";link.textContent="Abrir evidencia";summary.append(link)}
+ top.append(summary,el("span","status pending","Pendiente"));card.append(top);
+ const note=document.createElement("input");note.maxLength=500;note.placeholder="Nota para la persona (opcional)";card.append(note);
+ const actions=el("div","review-actions"),approve=button("Aprobar y pagar","primary"),reject=button("Pedir cambios","danger");actions.append(approve,reject);card.append(actions);
+ async function review(decision,control){control.disabled=true;approve.disabled=true;reject.disabled=true;try{await call("reviewActivitySubmission",{activityId:task.id,uid,decision,note:note.value});await refresh()}catch(e){card.append(el("p","message error",errorText(e)));control.disabled=false;approve.disabled=false;reject.disabled=false}}
+ approve.addEventListener("click",()=>review("approved",approve));reject.addEventListener("click",()=>review("rejected",reject));return card
+}
+async function refresh(){
+ await Promise.all([refreshBalanceAndHistory(),loadActivities()]);
+ if(profile?.role==="admin")await loadAdmin()
+}
+async function handleSignedInUser(user){
+ profile=await ensureProfileAndWallet(user);$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
+ const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
+}
+async function handleAuthState(user){
+ if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
+ if(registrationTask){try{await registrationTask}catch{return}}
+ try{await user.reload();await user.getIdToken(true)}catch(e){msg("auth-message",errorText(e),true);return}
+ if(!user.emailVerified){profile=null;showVerification();msg("auth-message","Verifica tu correo para habilitar la cuenta.");return}
+ try{hideVerification();await handleSignedInUser(user)}catch(e){profile=null;showLogin();msg("auth-message",errorText(e),true)}
+}
+$("create-activity-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{await call("createActivity",{title:$("activity-title").value,description:$("activity-description").value,reward:Number($("activity-reward").value),assigneeEmail:$("activity-assignee").value});e.target.reset();msg("activity-message","Actividad publicada.");await loadAdminActivities();await loadActivities()}catch(err){msg("activity-message",errorText(err),true)}finally{submit.disabled=false}});
+$("role-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{await call("setAccountRole",{email:$("role-user").value,role:$("account-role").value});msg("role-message","Acceso actualizado.");await loadAdminUsers();if(auth.currentUser)await handleSignedInUser(auth.currentUser)}catch(err){msg("role-message",errorText(err),true)}finally{submit.disabled=false}});
+$("refresh").addEventListener("click",()=>refresh().catch(e=>msg("auth-message",errorText(e),true)));
+$("admin-refresh").addEventListener("click",()=>loadAdmin().catch(e=>msg("activity-message",errorText(e),true)));
 if(ready){authReady.then(()=>onAuthStateChanged(auth,user=>{void handleAuthState(user)})).catch(e=>msg("auth-message",errorText(e),true))}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.",true)}
