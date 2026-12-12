@@ -256,9 +256,9 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
-   allow update: if validTransferWallet(uid)
-    || validAdminIssuanceWallet(uid)
-    || (isAdmin()
+   allow update: if ('lastTransferId' in request.resource.data && validTransferWallet(uid))
+    || ('lastAdminIssuanceId' in request.resource.data && validAdminIssuanceWallet(uid))
+    || ('lastPayoutId' in request.resource.data && isAdmin()
     && request.resource.data.ownerUid == uid
     && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
