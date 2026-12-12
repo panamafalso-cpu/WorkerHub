@@ -16,7 +16,7 @@ service cloud.firestore {
     && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
     && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
   }
-  function validUser(uid, data) {
+  function validUser(data) {
    return data.keys().hasAll(['email','displayName','role','status','createdAt'])
     && data.keys().hasOnly(['email','displayName','role','status','createdAt'])
     && data.email is string && data.email.size() <= 254
@@ -203,7 +203,7 @@ service cloud.firestore {
    allow get: if verifiedOwner(uid) || isAdmin();
    allow list: if isAdmin();
    allow create: if verifiedOwner(uid)
-    && validUser(uid, request.resource.data)
+    && validUser(request.resource.data)
     && existsAfter(/databases/$(database)/documents/wallets/$(uid))
     && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
    allow update: if validAccountNumberUpdate(uid)
@@ -237,7 +237,7 @@ service cloud.firestore {
     && ((exists(/databases/$(database)/documents/users/$(uid))
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
-      && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+      && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
    allow update: if validTransferWallet(uid)
     || validAdminIssuanceWallet(uid)
     || (isAdmin()
