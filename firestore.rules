@@ -59,7 +59,7 @@ service cloud.firestore {
     && data.keys().hasOnly(['title','description','reward','assigneeUid','active','createdBy','createdAt'])
     && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
     && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
-    && data.reward is int && data.reward >= 1 && data.reward <= 9007199254740991 && (isOwner() || data.reward <= 100000)
+    && data.reward is int && data.reward >= 1 && data.reward <= 9007199254740991
     && (data.assigneeUid == null
      || (data.assigneeUid is string
       && exists(/databases/$(database)/documents/users/$(data.assigneeUid))
@@ -75,7 +75,6 @@ service cloud.firestore {
     && data.toUid is string && (isOwner() || data.toUid != request.auth.uid)
     && data.participants == [data.toUid]
     && data.amount is int && data.amount >= 1 && data.amount <= 9007199254740991
-    && (isOwner() || data.amount <= 100000)
     && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
     && data.status == 'completed' && data.issuedBy == request.auth.uid
     && data.createdAt == request.time
@@ -89,7 +88,7 @@ service cloud.firestore {
    let id = request.resource.data.lastAdminIssuanceId;
    let entryPath = /databases/$(database)/documents/transactions/$(id);
    let entry = getAfter(entryPath).data;
-   return isAdmin()
+   return isOwner()
     && request.resource.data.ownerUid == uid
     && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminIssuanceId'])
@@ -102,7 +101,6 @@ service cloud.firestore {
     && entry.issuedBy == request.auth.uid
     && entry.toUid == uid && (isOwner() || uid != request.auth.uid)
     && entry.amount is int && entry.amount >= 1 && entry.amount <= 9007199254740991
-    && (isOwner() || entry.amount <= 100000)
     && entry.concept is string && entry.concept.size() >= 1 && entry.concept.size() <= 100
     && entry.status == 'completed' && entry.createdAt == request.time
     && activeRecipient(uid)
@@ -122,15 +120,15 @@ service cloud.firestore {
     && data.type == 'transfer' && data.fromUid == request.auth.uid
     && data.toUid is string && data.toUid != data.fromUid
     && data.participants == [data.fromUid,data.toUid]
-    && data.amount is int && data.amount >= 1 && (isOwner() || data.amount <= 100000)
+    && data.amount is int && data.amount >= 1 && (isAdmin() || data.amount <= 1000000)
     && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
     && data.status == 'completed' && data.createdAt == request.time
     && activeRecipient(data.toUid)
     && exists(fromPath) && exists(toPath)
     && get(fromPath).data.balance is int && get(toPath).data.balance is int
-    && get(fromPath).data.balance >= data.amount
+    && (isOwner() || get(fromPath).data.balance >= data.amount)
     && get(toPath).data.balance <= 9007199254740991 - data.amount
-    && getAfter(fromPath).data.balance == get(fromPath).data.balance - data.amount
+    && getAfter(fromPath).data.balance == (isOwner() ? get(fromPath).data.balance : get(fromPath).data.balance - data.amount)
     && getAfter(toPath).data.balance == get(toPath).data.balance + data.amount
     && getAfter(fromPath).data.lastTransferId == id
     && getAfter(toPath).data.lastTransferId == id;
@@ -151,15 +149,17 @@ service cloud.firestore {
     && transfer.type == 'transfer'
     && transfer.fromUid == request.auth.uid && transfer.toUid is string && transfer.toUid != transfer.fromUid
     && transfer.participants == [transfer.fromUid,transfer.toUid]
-    && transfer.amount is int && transfer.amount >= 1 && (isOwner() || transfer.amount <= 100000)
+    && transfer.amount is int && transfer.amount >= 1 && (isAdmin() || transfer.amount <= 1000000)
     && transfer.concept is string && transfer.concept.size() >= 1 && transfer.concept.size() <= 100
     && transfer.status == 'completed' && transfer.createdAt == request.time
     && activeRecipient(transfer.toUid)
     && (uid == transfer.fromUid || uid == transfer.toUid)
     && resource.data.balance is int
     && (uid == transfer.fromUid
-      ? resource.data.balance >= transfer.amount
-        && request.resource.data.balance == resource.data.balance - transfer.amount
+      ? (isOwner()
+        ? request.resource.data.balance == resource.data.balance
+        : resource.data.balance >= transfer.amount
+          && request.resource.data.balance == resource.data.balance - transfer.amount)
       : resource.data.balance <= 9007199254740991 - transfer.amount
         && request.resource.data.balance == resource.data.balance + transfer.amount);
   }
@@ -167,11 +167,11 @@ service cloud.firestore {
    let activityPath = /databases/$(database)/documents/activities/$(activityId);
    let submissionPath = /databases/$(database)/documents/activities/$(activityId)/submissions/$(workerUid);
    let walletPath = /databases/$(database)/documents/wallets/$(workerUid);
+   let issuerWalletPath = /databases/$(database)/documents/wallets/$(request.auth.uid);
    let payoutId = activityId + '_' + workerUid;
    let payoutPath = /databases/$(database)/documents/transactions/$(payoutId);
    return isAdmin() && (isOwner() || workerUid != request.auth.uid)
     && amount is int && amount >= 1 && amount <= 9007199254740991
-    && (isOwner() || amount <= 100000)
     && exists(activityPath) && get(activityPath).data.reward == amount
     && exists(submissionPath) && get(submissionPath).data.status == 'pending'
     && getAfter(submissionPath).data.status == 'approved'
@@ -184,8 +184,16 @@ service cloud.firestore {
     && getAfter(payoutPath).data.type == 'activity_reward'
     && getAfter(payoutPath).data.activityId == activityId
     && getAfter(payoutPath).data.toUid == workerUid
+    && getAfter(payoutPath).data.fromUid == request.auth.uid
+    && getAfter(payoutPath).data.participants == [request.auth.uid,workerUid]
     && getAfter(payoutPath).data.amount == amount
-    && getAfter(payoutPath).data.issuedBy == request.auth.uid;
+    && getAfter(payoutPath).data.issuedBy == request.auth.uid
+    && (isOwner()
+      || (exists(issuerWalletPath)
+       && get(issuerWalletPath).data.balance is int
+       && get(issuerWalletPath).data.balance >= amount
+       && getAfter(issuerWalletPath).data.balance == get(issuerWalletPath).data.balance - amount
+       && getAfter(issuerWalletPath).data.lastPayoutId == payoutId));
   }
   function validAdminReview(activityId, uid) {
    return isAdmin()
@@ -199,6 +207,27 @@ service cloud.firestore {
     && (request.resource.data.status == 'rejected'
      || (request.resource.data.status == 'approved'
       && validReward(activityId, uid, get(/databases/$(database)/documents/activities/$(activityId)).data.reward)));
+  }
+  function validActivityPaymentWallet(uid) {
+   let id = request.resource.data.lastPayoutId;
+   let payoutPath = /databases/$(database)/documents/transactions/$(id);
+   let payout = getAfter(payoutPath).data;
+   return isAdmin() && !isOwner() && uid == request.auth.uid
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int && request.resource.data.balance >= 0 && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && id is string && existsAfter(payoutPath)
+    && payout.type == 'activity_reward' && payout.fromUid == uid
+    && payout.toUid is string && payout.toUid != uid
+    && payout.participants == [uid,payout.toUid]
+    && payout.amount is int && payout.amount >= 1 && payout.amount <= 9007199254740991
+    && payout.activityId is string && payout.issuedBy == request.auth.uid
+    && payout.status == 'completed' && payout.createdAt == request.time
+    && resource.data.balance is int && resource.data.balance >= payout.amount
+    && request.resource.data.balance == resource.data.balance - payout.amount;
   }
   function validAccountNumberUpdate(uid) {
    let number = request.resource.data.accountNumber;
@@ -258,6 +287,7 @@ service cloud.firestore {
       && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
    allow update: if ('lastTransferId' in request.resource.data && validTransferWallet(uid))
     || ('lastAdminIssuanceId' in request.resource.data && validAdminIssuanceWallet(uid))
+    || ('lastPayoutId' in request.resource.data && validActivityPaymentWallet(uid))
     || ('lastPayoutId' in request.resource.data && isAdmin()
     && request.resource.data.ownerUid == uid
     && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
@@ -301,9 +331,9 @@ service cloud.firestore {
     && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.type == 'activity_reward'
-    && request.resource.data.fromUid == null
+    && request.resource.data.fromUid == request.auth.uid
     && request.resource.data.toUid is string
-    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.participants == [request.auth.uid,request.resource.data.toUid]
     && request.resource.data.amount is int
     && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
     && request.resource.data.status == 'completed'
