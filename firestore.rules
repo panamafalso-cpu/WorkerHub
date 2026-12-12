@@ -155,8 +155,7 @@ service cloud.firestore {
   }
   match /transactions/{id} {
    allow read: if activeUser(request.auth.uid)
-    && resource.data.participants is list
-    && request.auth.uid in resource.data.participants;
+    && resource.data.toUid == request.auth.uid;
    allow create: if isAdmin()
     && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
