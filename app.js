@@ -6,6 +6,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 // Pega aquí la configuración de tu aplicación web Firebase.
 const firebaseConfig={apiKey:"PEGA_AQUI_API_KEY",authDomain:"PEGA_AQUI_AUTH_DOMAIN",projectId:"PEGA_AQUI_PROJECT_ID",appId:"PEGA_AQUI_APP_ID"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
+if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);functions=getFunctions(firebaseApp,"us-central1");}
 const $=id=>document.getElementById(id);let auth,db,functions,profile,mode="login";
 function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.toggle("error",error)}
 function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/email-already-in-use":"Ese correo ya está registrado.","auth/weak-password":"Usa una contraseña de al menos 8 caracteres.","auth/invalid-email":"Correo no válido.","functions/failed-precondition":"No se pudo completar: revisa el estado de la cuenta y el saldo."};return map[e.code]||e.message||"Ocurrió un error."}
@@ -19,4 +20,4 @@ onAuthStateChanged(auth,async user=>{if(!user){profile=null;showLogin();return}t
 $("refresh").addEventListener("click",()=>refresh().catch(e=>alert(errorText(e))));
 $("transfer-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>500)throw new Error("La transferencia debe ser de 1 a 500 puntos.");const fn=httpsCallable(functions,"transferPoints");await fn({recipientEmail:$("recipient").value.trim().toLowerCase(),amount,concept:$("concept").value.trim()||"Transferencia"});e.target.reset();msg("transfer-message","Transferencia realizada.");await refresh()}catch(e){msg("transfer-message",errorText(e),true)}});
 $("issue-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("issue-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>10000)throw new Error("La emisión debe ser de 1 a 10.000 puntos.");const fn=httpsCallable(functions,"issuePoints");await fn({recipientEmail:$("issue-recipient").value.trim().toLowerCase(),amount,concept:$("issue-concept").value.trim()});e.target.reset();msg("issue-message","Puntos emitidos correctamente.");await refresh()}catch(e){msg("issue-message",errorText(e),true)}});
-if(ready){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);functions=getFunctions(app,"us-central1")}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.")}
+if(!ready){showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.")}
