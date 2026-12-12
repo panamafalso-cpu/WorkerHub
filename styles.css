@@ -6,3 +6,6 @@
 
 .transfer-panel{margin-bottom:18px}.transfer-form{max-width:650px}.account-id-box{border-top:1px solid #26354a;margin-top:18px;padding-top:6px}.account-id-box>div{display:flex;gap:9px}.account-id-box>div input{font-size:12px}.account-id-box>div .button{white-space:nowrap}.transfer-form .button{margin-top:14px}
 @media(max-width:520px){.account-id-box>div{flex-direction:column}.account-id-box>div .button{width:100%}}
+
+.issue-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.issue-field label{margin:12px 0 8px}.issue-form .message{align-self:center;margin:0}
+@media(max-width:740px){.issue-form{grid-template-columns:1fr}}
