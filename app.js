@@ -136,7 +136,7 @@ async function loadAdminUsers(){
   directory.replaceChildren();
   usersCache.filter(u=>u.status==="active").forEach(u=>{
    const label=u.email||u.displayName||u.uid;
-   assignee.add(new Option(label,u.email||""));roleUser.add(new Option(label+" · "+(isOwnerAccount({email:u.email})?"owner":u.role==="admin"?"admin":"usuario"),u.email||""));issuanceUser.add(new Option(label+" · "+(isOwnerAccount({email:u.email})?"owner":u.role==="admin"?"admin":"usuario"),u.email||""));
+   assignee.add(new Option(label,u.email||""));if(!isOwnerAccount({email:u.email}))roleUser.add(new Option(label+" · "+(u.role==="admin"?"admin":"usuario"),u.email||""));issuanceUser.add(new Option(label+" · "+(isOwnerAccount({email:u.email})?"owner":u.role==="admin"?"admin":"usuario"),u.email||""));
    const row=el("div","user-row"),labelNode=el("span","",label),roleNode=el("span","status "+(isOwnerAccount({email:u.email})||u.role==="admin"?"active":""),isOwnerAccount({email:u.email})?"OWNER":u.role==="admin"?"ADMIN":"USUARIO"),reset=button("Enviar enlace de restablecimiento","quiet");reset.title="Enviar a esta cuenta un correo para que su titular cambie la contraseña.";reset.addEventListener("click",async()=>{if(!hasAdminAccess()||!u.email)return;reset.disabled=true;try{auth.languageCode="es";await sendPasswordResetEmail(auth,u.email);reset.disabled=true;reset.textContent="Correo solicitado";reset.title="Si la cuenta admite restablecimiento, Firebase enviará instrucciones a su correo."}catch(e){reset.textContent="No se pudo enviar";reset.disabled=false}});row.append(labelNode,roleNode,reset);directory.append(row)
   });
   if(!usersCache.length)directory.append(el("p","empty","No hay cuentas disponibles."));
