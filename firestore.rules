@@ -6,6 +6,18 @@ service cloud.firestore {
     && request.auth.uid == uid
     && request.auth.token.email_verified == true;
   }
+  function activeUser(uid) {
+   return verifiedOwner(uid)
+    && exists(/databases/$(database)/documents/users/$(uid))
+    && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
+  }
+  function isAdmin() {
+   return request.auth != null
+    && request.auth.token.email_verified == true
+    && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+  }
   function validUser(uid, data) {
    return data.keys().hasAll(['email','displayName','role','status','createdAt'])
     && data.keys().hasOnly(['email','displayName','role','status','createdAt'])
@@ -30,16 +42,9 @@ service cloud.firestore {
     && data.updatedAt is timestamp
     && data.updatedAt == request.time;
   }
-  function activeUser(uid) {
-   return verifiedOwner(uid)
-    && exists(/databases/$(database)/documents/users/$(uid))
-    && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
-  }
   match /users/{uid} {
-   // Private account data. Users can only read their own document.
-   allow get: if verifiedOwner(uid);
-   allow list: if false;
-   // Profile and zero-balance wallet must be created together.
+   allow get: if verifiedOwner(uid) || isAdmin();
+   allow list: if isAdmin();
    allow create: if verifiedOwner(uid)
     && validUser(uid, request.resource.data)
     && existsAfter(/databases/$(database)/documents/wallets/$(uid))
@@ -47,16 +52,27 @@ service cloud.firestore {
    allow update, delete: if false;
   }
   match /wallets/{uid} {
-   // Balance data is private to its owner.
-   allow get: if activeUser(uid);
+   allow get: if activeUser(uid) || isAdmin();
    allow list: if false;
-   // New account creation is paired in one batch; a missing wallet can be repaired
-   // only after the corresponding verified profile already exists.
    allow create: if verifiedOwner(uid)
     && validWallet(uid, request.resource.data)
     && existsAfter(/databases/$(database)/documents/users/$(uid))
     && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data);
    allow update, delete: if false;
+  }
+  match /activities/{activityId} {
+   allow get, list: if request.auth != null
+    && activeUser(request.auth.uid)
+    && (isAdmin()
+     || resource.data.assigneeUid == null
+     || resource.data.assigneeUid == request.auth.uid);
+   allow create, update, delete: if false;
+   match /submissions/{uid} {
+    allow get, list: if request.auth != null
+     && activeUser(request.auth.uid)
+     && (isAdmin() || request.auth.uid == uid);
+    allow create, update, delete: if false;
+   }
   }
   match /transactions/{id} {
    allow read: if request.auth != null
@@ -67,11 +83,7 @@ service cloud.firestore {
     && request.auth.uid in resource.data.participants;
    allow create, update, delete: if false;
   }
-  match /dailyUsage/{id} {
-   allow read, write: if false;
-  }
-  match /{document=**} {
-   allow read, write: if false;
-  }
+  match /dailyUsage/{id} { allow read, write: if false; }
+  match /{document=**} { allow read, write: if false; }
  }
 }
