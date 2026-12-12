@@ -8,6 +8,9 @@ const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI")
 let authReady=Promise.resolve();
 if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);authReady=setPersistence(auth,browserSessionPersistence);}
 const $=id=>document.getElementById(id);
+const isOwnerAccount=user=>(user?.email||"").trim().toLowerCase()==="panamafalso@gmail.com";
+const hasAdminAccess=()=>profile?.role==="admin"||profile?.role==="owner"||isOwnerAccount(auth?.currentUser);
+const amountLimit=()=>isOwnerAccount(auth?.currentUser)?Number.MAX_SAFE_INTEGER:100000;
 const strongPassword=p=>p.length>=12&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
 function msg(id,text,error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle("error",error)}
 async function attempt(step,operation){try{return await operation()}catch(e){e.message=step+" ("+(e.code||"error")+"): "+(e.message||"sin detalle");throw e}}
@@ -122,7 +125,7 @@ function renderWorkerActivity(task,submission){
  return card
 }
 async function loadAdmin(){
- if(profile?.role!=="admin")return;
+ if(!hasAdminAccess())return;
  await Promise.all([loadAdminUsers(),loadAdminActivities()])
 }
 async function loadAdminUsers(){
@@ -133,8 +136,8 @@ async function loadAdminUsers(){
   directory.replaceChildren();
   usersCache.filter(u=>u.status==="active").forEach(u=>{
    const label=u.email||u.displayName||u.uid;
-   assignee.add(new Option(label,u.email||""));roleUser.add(new Option(label+" · "+(u.role==="admin"?"admin":"usuario"),u.email||""));issuanceUser.add(new Option(label+" · "+(u.role==="admin"?"admin":"usuario"),u.email||""));
-   const row=el("div","user-row"),labelNode=el("span","",label),roleNode=el("span","status "+(u.role==="admin"?"active":""),u.role==="admin"?"ADMIN":"USUARIO"),reset=button("Enviar enlace de restablecimiento","quiet");reset.title="Enviar a esta cuenta un correo para que su titular cambie la contraseña.";reset.addEventListener("click",async()=>{if(profile?.role!=="admin"||!u.email)return;reset.disabled=true;try{auth.languageCode="es";await sendPasswordResetEmail(auth,u.email);reset.disabled=true;reset.textContent="Correo solicitado";reset.title="Si la cuenta admite restablecimiento, Firebase enviará instrucciones a su correo."}catch(e){reset.textContent="No se pudo enviar";reset.disabled=false}});row.append(labelNode,roleNode,reset);directory.append(row)
+   assignee.add(new Option(label,u.email||""));roleUser.add(new Option(label+" · "+(isOwnerAccount({email:u.email})?"owner":u.role==="admin"?"admin":"usuario"),u.email||""));issuanceUser.add(new Option(label+" · "+(isOwnerAccount({email:u.email})?"owner":u.role==="admin"?"admin":"usuario"),u.email||""));
+   const row=el("div","user-row"),labelNode=el("span","",label),roleNode=el("span","status "+(isOwnerAccount({email:u.email})||u.role==="admin"?"active":""),isOwnerAccount({email:u.email})?"OWNER":u.role==="admin"?"ADMIN":"USUARIO"),reset=button("Enviar enlace de restablecimiento","quiet");reset.title="Enviar a esta cuenta un correo para que su titular cambie la contraseña.";reset.addEventListener("click",async()=>{if(!hasAdminAccess()||!u.email)return;reset.disabled=true;try{auth.languageCode="es";await sendPasswordResetEmail(auth,u.email);reset.disabled=true;reset.textContent="Correo solicitado";reset.title="Si la cuenta admite restablecimiento, Firebase enviará instrucciones a su correo."}catch(e){reset.textContent="No se pudo enviar";reset.disabled=false}});row.append(labelNode,roleNode,reset);directory.append(row)
   });
   if(!usersCache.length)directory.append(el("p","empty","No hay cuentas disponibles."));
  }catch(e){$("user-directory").replaceChildren(el("p","message error",errorText(e)))}
@@ -173,7 +176,7 @@ function renderReview(task,uid,data){
    if(!activitySnap.exists()||!submissionSnap.exists()||submissionSnap.data().status!=="pending")throw new Error("La entrega ya fue revisada o no existe.");
    const activity=activitySnap.data(),reward=activity.reward,payoutId=task.id+"_"+uid;
    if(decision==="approved"){
-    if(!Number.isSafeInteger(reward)||reward<1||reward>100000)throw new Error("La recompensa de la actividad no es válida.");
+    if(!Number.isSafeInteger(reward)||reward<1||reward>amountLimit())throw new Error("La recompensa de la actividad no es válida.");
     transaction.update(doc(db,"wallets",uid),{balance:increment(reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
     transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:null,toUid:uid,participants:[uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
    }
@@ -185,11 +188,11 @@ function renderReview(task,uid,data){
 }
 async function refresh(){
  await Promise.all([refreshBalanceAndHistory(),loadActivities()]);
- if(profile?.role==="admin")await loadAdmin()
+ if(hasAdminAccess())await loadAdmin()
 }
 async function handleSignedInUser(user){
- profile=await ensureProfileAndWallet(user);$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
- const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
+ profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
+ const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
  if(!user){profile=null;usersCache=[];hideVerification();showLogin();return}
@@ -205,11 +208,11 @@ $("create-activity-form").addEventListener("submit",async e=>{e.preventDefault()
  e.target.reset();msg("activity-message","Actividad publicada.");await loadAdminActivities();await loadActivities()
  }catch(err){msg("activity-message",errorText(err),true)}finally{submit.disabled=false}});
 $("issue-points-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
- if(profile?.role!=="admin")throw new Error("Solo un administrador puede acreditar puntos.");
+ if(!hasAdminAccess())throw new Error("Solo un administrador puede acreditar puntos.");
  const target=usersCache.find(u=>u.email===$("issuance-user").value);if(!target||target.status!=="active")throw new Error("Selecciona una cuenta activa.");
- if(target.uid===auth.currentUser.uid)throw new Error("No puedes acreditarte puntos a tu propia cuenta.");
- const amount=Number($("issuance-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>100000)throw new Error("La cantidad debe ser de 1 a 100.000 puntos.");
- const concept=$("issuance-concept").value.trim()||"Emisión administrativa";
+ if(target.uid===auth.currentUser.uid&&!isOwnerAccount(auth.currentUser))throw new Error("Solo el owner puede acreditarse puntos a sí mismo.");
+ const amount=Number($("issuance-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>amountLimit())throw new Error(`La cantidad supera el límite de ${amountLimit().toLocaleString("es-CO")} puntos.`);
+ const concept=$("issuance-concept").value.trim()||(isOwnerAccount(auth.currentUser)?"Emisión del owner":"Emisión administrativa");
  const entryRef=doc(collection(db,"transactions")),walletRef=doc(db,"wallets",target.uid),batch=writeBatch(db);
  batch.update(walletRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastAdminIssuanceId:entryRef.id});
  batch.set(entryRef,{type:"admin_issuance",fromUid:null,toUid:target.uid,participants:[target.uid],amount,concept,status:"completed",issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
