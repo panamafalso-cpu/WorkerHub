@@ -35,7 +35,7 @@ async function ensureProfileAndWallet(user){
 }
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
- const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));const result=await attempt("leer historial",()=>getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))));
+ const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{result=await attempt("leer historial",()=>getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))))}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
  $("balance").textContent=wallet.exists()?Number(wallet.data().balance||0).toLocaleString("es-CO"):"0";
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
  result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
