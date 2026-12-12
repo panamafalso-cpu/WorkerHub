@@ -33,6 +33,12 @@
     </form></section>
     <section class="panel"><h2>Entregas por revisar</h2><p class="muted small">Al aprobar, se acredita una sola vez el importe fijado en la actividad.</p><div id="review-list" class="review-list"><p class="empty">Cargando entregas…</p></div></section>
    </div>
+   <section class="panel"><h2>Acreditar puntos sin actividad</h2><p class="muted small">La emisión se registra en el historial de la cuenta seleccionada.</p><form id="issue-points-form" class="issue-form">
+    <div class="issue-field"><label for="issuance-user">Cuenta activa</label><select id="issuance-user" required><option value="">Selecciona una cuenta</option></select></div>
+    <div class="issue-field"><label for="issuance-amount">Cantidad (1–100.000 puntos)</label><input id="issuance-amount" type="number" min="1" max="100000" step="1" required></div>
+    <div class="issue-field"><label for="issuance-concept">Concepto</label><input id="issuance-concept" maxlength="100" placeholder="Ej. Ajuste de saldo"></div>
+    <button class="button primary">Acreditar puntos</button><p id="issue-points-message" class="message" aria-live="polite"></p>
+   </form></section>
    <section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
    <section class="panel"><h2>Administradores</h2><p class="muted small">Concede o retira el acceso al panel. La cuenta principal de WorkerBank está protegida.</p><form id="role-form" class="role-form"><label for="role-user">Cuenta</label><select id="role-user" required><option value="">Selecciona una cuenta</option></select><label for="account-role">Acceso</label><select id="account-role"><option value="admin">Administrador</option><option value="user">Usuario</option></select><button class="button primary">Guardar acceso</button><p id="role-message" class="message" aria-live="polite"></p></form><div id="user-directory" class="user-directory"></div></section>
   </section>
