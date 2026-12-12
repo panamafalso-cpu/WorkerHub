@@ -3,11 +3,12 @@ import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, on
 import { getFirestore, doc, getDoc, setDoc, collection, query, where, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-functions.js";
 
+let auth,db,functions,profile,mode="login";
 // Pega aquí la configuración de tu aplicación web Firebase.
 const firebaseConfig={apiKey:"PEGA_AQUI_API_KEY",authDomain:"PEGA_AQUI_AUTH_DOMAIN",projectId:"PEGA_AQUI_PROJECT_ID",appId:"PEGA_AQUI_APP_ID"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);functions=getFunctions(firebaseApp,"us-central1");}
-const $=id=>document.getElementById(id);let auth,db,functions,profile,mode="login";
+const $=id=>document.getElementById(id);
 function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.toggle("error",error)}
 function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/email-already-in-use":"Ese correo ya está registrado.","auth/weak-password":"Usa una contraseña de al menos 8 caracteres.","auth/invalid-email":"Correo no válido.","functions/failed-precondition":"No se pudo completar: revisa el estado de la cuenta y el saldo."};return map[e.code]||e.message||"Ocurrió un error."}
 function showLogin(){$("auth-view").classList.remove("hidden");$("app-view").classList.add("hidden");$("user-area").classList.add("hidden")}
