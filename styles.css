@@ -3,3 +3,6 @@
 @media(max-width:740px){.container{padding:30px 17px 50px}.auth-layout{grid-template-columns:1fr;gap:28px;min-height:auto}.intro h1{font-size:47px}.auth-panel{justify-self:stretch;max-width:none}.grid{grid-template-columns:1fr}.welcome h1{font-size:29px}.balance-card{padding:22px}.balance strong{font-size:39px}.user-area #user-email{display:none}.role-form{grid-template-columns:1fr}.role-form .message{grid-column:auto}.admin-heading{align-items:flex-start}.section-heading{align-items:flex-start}.activity-top{flex-direction:column}.review-actions{flex-direction:column;align-items:stretch}.panel{padding:19px}}
 
 .user-row{align-items:center;flex-wrap:wrap}.user-row .button{padding:7px 9px;font-size:11px}
+
+.transfer-panel{margin-bottom:18px}.transfer-form{max-width:650px}.account-id-box{border-top:1px solid #26354a;margin-top:18px;padding-top:6px}.account-id-box>div{display:flex;gap:9px}.account-id-box>div input{font-size:12px}.account-id-box>div .button{white-space:nowrap}.transfer-form .button{margin-top:14px}
+@media(max-width:520px){.account-id-box>div{flex-direction:column}.account-id-box>div .button{width:100%}}
