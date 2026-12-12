@@ -52,7 +52,7 @@ service cloud.firestore {
    allow update, delete: if false;
   }
   match /wallets/{uid} {
-   allow get: if activeUser(uid) || isAdmin();
+   allow get: if activeUser(uid);
    allow list: if false;
    allow create: if verifiedOwner(uid)
     && validWallet(uid, request.resource.data)
