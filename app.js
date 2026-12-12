@@ -37,10 +37,28 @@ async function ensureProfileAndWallet(user){
 }
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
- const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{result=await attempt("leer historial",()=>getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))))}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
+ const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{const pages=await Promise.all([getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))),getDocs(query(collection(db,"transactions"),where("fromUid","==",user.uid),limit(100)))]);const entries=new Map();pages.forEach(page=>page.forEach(item=>entries.set(item.id,item)));result={empty:entries.size===0,docs:[...entries.values()]}}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
  $("balance").textContent=wallet.exists()?Number(wallet.data().balance||0).toLocaleString("es-CO"):"0";
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
  result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+}
+async function sendPoints(event){
+ event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
+ const recipientUid=$("recipient-uid").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
+ notice.textContent="";notice.classList.remove("error");
+ if(!/^[A-Za-z0-9]{20,128}$/.test(recipientUid)){msg("transfer-message","Escribe un ID de cuenta válido.",true);return}
+ if(recipientUid===user.uid){msg("transfer-message","No puedes enviarte puntos a tu propia cuenta.",true);return}
+ if(!Number.isSafeInteger(amount)||amount<1||amount>100000){msg("transfer-message","Elige entre 1 y 100.000 puntos.",true);return}
+ submit.disabled=true;
+ try{
+  const transferRef=doc(collection(db,"transactions")),fromRef=doc(db,"wallets",user.uid),toRef=doc(db,"wallets",recipientUid);
+  const batch=writeBatch(db);
+  batch.update(fromRef,{balance:increment(-amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
+  batch.update(toRef,{balance:increment(amount),updatedAt:serverTimestamp(),lastTransferId:transferRef.id});
+  batch.set(transferRef,{type:"transfer",fromUid:user.uid,toUid:recipientUid,participants:[user.uid,recipientUid],amount,concept,status:"completed",createdAt:serverTimestamp()});
+  await attempt("enviar puntos",()=>batch.commit());
+  form.reset();msg("transfer-message","Transferencia completada.");await refreshBalanceAndHistory()
+ }catch(e){msg("transfer-message",errorText(e),true)}finally{submit.disabled=false}
 }
 async function loadActivities(){
  const uid=auth.currentUser.uid,list=$("activities-list");list.replaceChildren();
@@ -167,6 +185,8 @@ $("role-form").addEventListener("submit",async e=>{e.preventDefault();const subm
  await updateDoc(doc(db,"users",target.uid),{role:$("account-role").value,roleUpdatedAt:serverTimestamp(),roleUpdatedBy:auth.currentUser.uid});
  msg("role-message","Acceso actualizado.");await loadAdminUsers();if(auth.currentUser)await handleSignedInUser(auth.currentUser)
  }catch(err){msg("role-message",errorText(err),true)}finally{submit.disabled=false}});
+$("transfer-form").addEventListener("submit",sendPoints);
+$("copy-account-id").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(auth.currentUser.uid);msg("transfer-message","ID copiado. Compártelo solo con quien te enviará puntos.")}catch(e){$("account-id").select();msg("transfer-message","Selecciona y copia el ID manualmente.")}});
 $("refresh").addEventListener("click",()=>refresh().catch(e=>msg("auth-message",errorText(e),true)));
 $("admin-refresh").addEventListener("click",()=>loadAdmin().catch(e=>msg("activity-message",errorText(e),true)));
 if(ready){authReady.then(()=>onAuthStateChanged(auth,user=>{void handleAuthState(user)})).catch(e=>msg("auth-message",errorText(e),true))}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.",true)}
