@@ -11,6 +11,12 @@ Panel gratuito de puntos virtuales para actividades internas de WorkerHub. Ident
 - Gestión de roles y envío de enlaces de cambio de contraseña desde el panel de administración.
 - Restablecimiento de contraseña por correo para autoservicio.
 
+## Seguridad criptográfica
+
+- Firebase Auth administra las credenciales; las contraseñas no se guardan en los documentos de WorkerBank.
+- Firebase cifra Auth y Firestore en tránsito mediante HTTPS y cifra los datos de Firestore en reposo automáticamente.
+- Se mantiene el saldo numérico legible por las reglas para validar recompensas; no se añade cifrado del lado del navegador que impida esas verificaciones.
+
 ## Arquitectura sin facturación
 
 - Sitio estático publicado en GitHub Pages.
