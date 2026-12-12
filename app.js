@@ -1,13 +1,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendEmailVerification, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-functions.js";
+import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where, orderBy, limit, getDocs, serverTimestamp, addDoc, updateDoc, runTransaction, increment } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
-let auth,db,functions,profile,mode="login",registrationTask=null,usersCache=[];
+let auth,db,profile,mode="login",registrationTask=null,usersCache=[];
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8L8rO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 let authReady=Promise.resolve();
-if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);functions=getFunctions(firebaseApp,"us-central1");authReady=setPersistence(auth,browserSessionPersistence);}
+if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);authReady=setPersistence(auth,browserSessionPersistence);}
 const $=id=>document.getElementById(id);
 const strongPassword=p=>p.length>=12&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/[0-9]/.test(p)&&/[^A-Za-z0-9]/.test(p);
 function msg(id,text,error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle("error",error)}
@@ -20,7 +19,6 @@ function setMode(next){mode=next;document.querySelectorAll(".tab").forEach(t=>t.
 function el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node}
 function button(text,className,attrs={}){const b=el("button","button "+className,text);b.type="button";Object.entries(attrs).forEach(([k,v])=>b.setAttribute(k,v));return b}
 function dateText(value){return value?.toDate?.().toLocaleString("es-CO")||"—"}
-function call(name,data){return httpsCallable(functions,name)(data)}
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.tab)));
 $("auth-form").addEventListener("submit",async e=>{e.preventDefault();const btn=$("auth-submit");btn.disabled=true;try{if(!ready)throw new Error("Firebase no está configurado.");await authReady;const email=$("email").value.trim().toLowerCase(),password=$("password").value;if(mode==="register"){if(!strongPassword(password))throw {code:"app/weak-password"};registrationTask=(async()=>{const credential=await createUserWithEmailAndPassword(auth,email,password);await sendEmailVerification(credential.user);return credential.user})();await registrationTask;showVerification();msg("auth-message","Cuenta creada. Verifica tu correo y vuelve a iniciar sesión para activar el perfil.")}else{await signInWithEmailAndPassword(auth,email,password)}}catch(e){msg("auth-message",errorText(e),true)}finally{registrationTask=null;btn.disabled=false}});
 $("logout").addEventListener("click",()=>signOut(auth));
@@ -36,15 +34,15 @@ async function ensureProfileAndWallet(user){
 }
 async function refreshBalanceAndHistory(){
  const user=auth.currentUser;if(!user)return;
- const [wallet,result]=await Promise.all([getDoc(doc(db,"wallets",user.uid)),getDocs(query(collection(db,"transactions"),where("participants","array-contains",user.uid),orderBy("createdAt","desc"),limit(30)))]);
+ const [wallet,result]=await Promise.all([getDoc(doc(db,"wallets",user.uid)),getDocs(query(collection(db,"transactions"),where("participants","array-contains",user.uid),limit(100)))]);
  $("balance").textContent=wallet.exists()?Number(wallet.data().balance||0).toLocaleString("es-CO"):"0";
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
- result.forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="issuance"||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+ result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming||t.type==="activity_reward",tr=el("tr");const label=t.type==="activity_reward"?"Recompensa":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
 }
 async function loadActivities(){
  const uid=auth.currentUser.uid,list=$("activities-list");list.replaceChildren();
  try{
-  const queries=[query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",null),orderBy("createdAt","desc"),limit(50)),query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",uid),orderBy("createdAt","desc"),limit(50))];
+  const queries=[query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",null),limit(50)),query(collection(db,"activities"),where("active","==",true),where("assigneeUid","==",uid),limit(50))];
   const results=await Promise.all(queries.map(getDocs)),all=new Map();results.forEach(s=>s.forEach(d=>all.set(d.id,{id:d.id,...d.data()})));
   if(!all.size){list.append(el("p","empty","Todavía no tienes actividades asignadas."));return}
   const submissions=await Promise.all([...all.values()].map(async task=>{const snap=await getDoc(doc(db,"activities",task.id,"submissions",uid));return [task.id,snap.exists()?snap.data():null]}));
@@ -63,7 +61,18 @@ function renderWorkerActivity(task,submission){
   const form=el("form"),label1=el("label","","Cuéntanos qué completaste"),evidence=document.createElement("textarea");evidence.required=true;evidence.maxLength=2000;evidence.rows=3;evidence.placeholder="Describe brevemente el trabajo realizado";
   const label2=el("label","","Enlace de evidencia (opcional)"),url=document.createElement("input");url.type="url";url.maxLength=500;url.placeholder="https://…";
   const submit=el("button","button primary full","Enviar entrega");submit.type="submit";const message=el("p","message");
-  form.append(label1,evidence,label2,url,submit,message);form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;try{await call("submitActivity",{activityId:task.id,evidence:evidence.value,evidenceUrl:url.value});message.textContent="Entrega enviada para revisión.";await refresh()}catch(e){message.textContent=errorText(e);message.classList.add("error")}finally{submit.disabled=false}});card.append(form)
+  form.append(label1,evidence,label2,url,submit,message);form.addEventListener("submit",async event=>{event.preventDefault();submit.disabled=true;try{
+   const user=auth.currentUser,submissionRef=doc(db,"activities",task.id,"submissions",user.uid),activityRef=doc(db,"activities",task.id);
+   await runTransaction(db,async transaction=>{
+    const [activitySnap,previous]=await Promise.all([transaction.get(activityRef),transaction.get(submissionRef)]);
+    if(!activitySnap.exists()||activitySnap.data().active!==true)throw new Error("Esta actividad ya no está disponible.");
+    const current=activitySnap.data();if(current.assigneeUid&&current.assigneeUid!==user.uid)throw new Error("La actividad no está asignada a tu cuenta.");
+    if(previous.exists()&&["pending","approved"].includes(previous.data().status))throw new Error("Ya enviaste esta actividad.");
+    const submission={uid:user.uid,email:(user.email||"").toLowerCase(),activityId:task.id,evidence:evidence.value.trim(),evidenceUrl:url.value.trim(),status:"pending",submittedAt:serverTimestamp(),reviewedAt:null,reviewedBy:null,reviewNote:""};
+    if(previous.exists())transaction.update(submissionRef,submission);else transaction.set(submissionRef,submission);
+   });
+   message.textContent="Entrega enviada para revisión.";await refresh()
+  }catch(e){message.textContent=errorText(e);message.classList.add("error")}finally{submit.disabled=false}});card.append(form)
  }
  return card
 }
@@ -92,8 +101,8 @@ async function loadAdminActivities(){
   if(result.empty)activitiesBox.append(el("p","empty","Aún no hay actividades publicadas."));
   for(const snap of result.docs){
    const task={id:snap.id,...snap.data()};activitiesBox.append(renderAdminActivity(task));
-   const submissions=await getDocs(query(collection(db,"activities",task.id,"submissions"),where("status","==","pending"),orderBy("submittedAt","desc"),limit(30)));
-   submissions.forEach(s=>reviewBox.append(renderReview(task,s.id,s.data())))
+   const submissions=await getDocs(query(collection(db,"activities",task.id,"submissions"),where("status","==","pending"),limit(30)));
+   submissions.docs.sort((a,b)=>(b.data().submittedAt?.toMillis?.()||0)-(a.data().submittedAt?.toMillis?.()||0)).forEach(s=>reviewBox.append(renderReview(task,s.id,s.data())))
   }
   if(!reviewBox.children.length)reviewBox.append(el("p","empty","No hay entregas pendientes de revisión."));
  }catch(e){activitiesBox.append(el("p","message error",errorText(e)));reviewBox.append(el("p","message error",errorText(e)))}
@@ -103,7 +112,7 @@ function renderAdminActivity(task){
  body.append(h,p,el("span","status "+(task.active?"active":"inactive"),task.active?"Activa":"Cerrada"));
  const assignee=usersCache.find(u=>u.uid===task.assigneeUid);body.append(el("p","small muted",task.assigneeUid?"Asignada a "+(assignee?.email||"una cuenta"):"Asignada a todo el equipo"));
  top.append(body,reward);card.append(top);
- const toggle=button(task.active?"Cerrar actividad":"Reabrir actividad",task.active?"quiet":"primary");toggle.addEventListener("click",async()=>{toggle.disabled=true;try{await call("setActivityActive",{activityId:task.id,active:!task.active});await loadAdminActivities()}catch(e){alert(errorText(e));toggle.disabled=false}});card.append(toggle);return card
+ const toggle=button(task.active?"Cerrar actividad":"Reabrir actividad",task.active?"quiet":"primary");toggle.addEventListener("click",async()=>{toggle.disabled=true;try{await updateDoc(doc(db,"activities",task.id),{active:!task.active,updatedAt:serverTimestamp(),updatedBy:auth.currentUser.uid});await loadAdminActivities()}catch(e){alert(errorText(e));toggle.disabled=false}});card.append(toggle);return card
 }
 function renderReview(task,uid,data){
  const card=el("article","review-card"),top=el("div","activity-top"),summary=el("div"),name=el("h3","",data.email||uid);
@@ -112,7 +121,21 @@ function renderReview(task,uid,data){
  top.append(summary,el("span","status pending","Pendiente"));card.append(top);
  const note=document.createElement("input");note.maxLength=500;note.placeholder="Nota para la persona (opcional)";card.append(note);
  const actions=el("div","review-actions"),approve=button("Aprobar y pagar","primary"),reject=button("Pedir cambios","danger");actions.append(approve,reject);card.append(actions);
- async function review(decision,control){control.disabled=true;approve.disabled=true;reject.disabled=true;try{await call("reviewActivitySubmission",{activityId:task.id,uid,decision,note:note.value});await refresh()}catch(e){card.append(el("p","message error",errorText(e)));control.disabled=false;approve.disabled=false;reject.disabled=false}}
+ async function review(decision,control){control.disabled=true;approve.disabled=true;reject.disabled=true;try{
+  const activityRef=doc(db,"activities",task.id),submissionRef=doc(db,"activities",task.id,"submissions",uid);
+  await runTransaction(db,async transaction=>{
+   const [activitySnap,submissionSnap]=await Promise.all([transaction.get(activityRef),transaction.get(submissionRef)]);
+   if(!activitySnap.exists()||!submissionSnap.exists()||submissionSnap.data().status!=="pending")throw new Error("La entrega ya fue revisada o no existe.");
+   const activity=activitySnap.data(),reward=activity.reward,payoutId=task.id+"_"+uid;
+   if(decision==="approved"){
+    if(!Number.isSafeInteger(reward)||reward<1||reward>100000)throw new Error("La recompensa de la actividad no es válida.");
+    transaction.update(doc(db,"wallets",uid),{balance:increment(reward),updatedAt:serverTimestamp(),lastPayoutId:payoutId});
+    transaction.set(doc(db,"transactions",payoutId),{type:"activity_reward",fromUid:null,toUid:uid,participants:[uid],amount:reward,concept:activity.title,status:"completed",activityId:task.id,issuedBy:auth.currentUser.uid,createdAt:serverTimestamp()});
+   }
+   transaction.update(submissionRef,{status:decision,reviewedAt:serverTimestamp(),reviewedBy:auth.currentUser.uid,reviewNote:note.value.trim()});
+  });
+  await refresh()
+ }catch(e){card.append(el("p","message error",errorText(e)));control.disabled=false;approve.disabled=false;reject.disabled=false}}
  approve.addEventListener("click",()=>review("approved",approve));reject.addEventListener("click",()=>review("rejected",reject));return card
 }
 async function refresh(){
@@ -130,8 +153,17 @@ async function handleAuthState(user){
  if(!user.emailVerified){profile=null;showVerification();msg("auth-message","Verifica tu correo para habilitar la cuenta.");return}
  try{hideVerification();await handleSignedInUser(user)}catch(e){profile=null;showLogin();msg("auth-message",errorText(e),true)}
 }
-$("create-activity-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{await call("createActivity",{title:$("activity-title").value,description:$("activity-description").value,reward:Number($("activity-reward").value),assigneeEmail:$("activity-assignee").value});e.target.reset();msg("activity-message","Actividad publicada.");await loadAdminActivities();await loadActivities()}catch(err){msg("activity-message",errorText(err),true)}finally{submit.disabled=false}});
-$("role-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{await call("setAccountRole",{email:$("role-user").value,role:$("account-role").value});msg("role-message","Acceso actualizado.");await loadAdminUsers();if(auth.currentUser)await handleSignedInUser(auth.currentUser)}catch(err){msg("role-message",errorText(err),true)}finally{submit.disabled=false}});
+$("create-activity-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
+ const assigneeEmail=$("activity-assignee").value,assignee=assigneeEmail?usersCache.find(u=>u.email===assigneeEmail):null;
+ if(assigneeEmail&&!assignee)throw new Error("No se encontró la cuenta seleccionada.");
+ await addDoc(collection(db,"activities"),{title:$("activity-title").value.trim(),description:$("activity-description").value.trim(),reward:Number($("activity-reward").value),assigneeUid:assignee?.uid||null,active:true,createdBy:auth.currentUser.uid,createdAt:serverTimestamp()});
+ e.target.reset();msg("activity-message","Actividad publicada.");await loadAdminActivities();await loadActivities()
+ }catch(err){msg("activity-message",errorText(err),true)}finally{submit.disabled=false}});
+$("role-form").addEventListener("submit",async e=>{e.preventDefault();const submit=e.submitter;submit.disabled=true;try{
+ const target=usersCache.find(u=>u.email===$("role-user").value);if(!target)throw new Error("Selecciona una cuenta válida.");
+ await updateDoc(doc(db,"users",target.uid),{role:$("account-role").value,roleUpdatedAt:serverTimestamp(),roleUpdatedBy:auth.currentUser.uid});
+ msg("role-message","Acceso actualizado.");await loadAdminUsers();if(auth.currentUser)await handleSignedInUser(auth.currentUser)
+ }catch(err){msg("role-message",errorText(err),true)}finally{submit.disabled=false}});
 $("refresh").addEventListener("click",()=>refresh().catch(e=>msg("auth-message",errorText(e),true)));
 $("admin-refresh").addEventListener("click",()=>loadAdmin().catch(e=>msg("activity-message",errorText(e),true)));
 if(ready){authReady.then(()=>onAuthStateChanged(auth,user=>{void handleAuthState(user)})).catch(e=>msg("auth-message",errorText(e),true))}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.",true)}
