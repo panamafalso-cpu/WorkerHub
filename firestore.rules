@@ -67,6 +67,12 @@ service cloud.firestore {
     && data.active == true && data.createdBy == request.auth.uid
     && data.createdAt == request.time;
   }
+  function isInfiniteOwner(uid) {
+   let userPath = /databases/$(database)/documents/users/$(uid);
+   return exists(userPath)
+    && (get(userPath).data.email == 'panamafalso@gmail.com'
+     || get(userPath).data.role == 'owner');
+  }
   function validAdminIssuanceRecord(id, data) {
    let walletPath = /databases/$(database)/documents/wallets/$(data.toUid);
    return data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
@@ -90,7 +96,7 @@ service cloud.firestore {
    let entry = getAfter(entryPath).data;
    return isOwner()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastAdminWithdrawalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.balance is int
@@ -208,13 +214,69 @@ service cloud.firestore {
      || (request.resource.data.status == 'approved'
       && validReward(activityId, uid, get(/databases/$(database)/documents/activities/$(activityId)).data.reward)));
   }
+  function validAdminWithdrawalRecord(id, data) {
+   let sourcePath = /databases/$(database)/documents/wallets/$(data.fromUid);
+   let destinationPath = /databases/$(database)/documents/wallets/$(data.toUid);
+   return isAdmin()
+    && data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
+    && data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
+    && data.type == 'admin_withdrawal'
+    && data.fromUid is string && data.toUid == request.auth.uid && data.fromUid != data.toUid
+    && data.participants == [data.fromUid,data.toUid]
+    && data.amount is int && data.amount >= 1 && data.amount <= 9007199254740991
+    && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
+    && data.status == 'completed' && data.issuedBy == request.auth.uid
+    && data.createdAt == request.time
+    && activeRecipient(data.fromUid) && activeRecipient(data.toUid)
+    && exists(sourcePath) && exists(destinationPath)
+    && get(sourcePath).data.balance is int && get(destinationPath).data.balance is int
+    && (isInfiniteOwner(data.fromUid) || get(sourcePath).data.balance >= data.amount)
+    && get(destinationPath).data.balance <= 9007199254740991 - data.amount
+    && getAfter(sourcePath).data.balance == (isInfiniteOwner(data.fromUid) ? get(sourcePath).data.balance : get(sourcePath).data.balance - data.amount)
+    && getAfter(destinationPath).data.balance == get(destinationPath).data.balance + data.amount
+    && getAfter(sourcePath).data.lastAdminWithdrawalId == id
+    && getAfter(destinationPath).data.lastAdminWithdrawalId == id;
+  }
+  function validAdminWithdrawalWallet(uid) {
+   let id = request.resource.data.lastAdminWithdrawalId;
+   let entryPath = /databases/$(database)/documents/transactions/$(id);
+   let entry = getAfter(entryPath).data;
+   let sourcePath = /databases/$(database)/documents/wallets/$(entry.fromUid);
+   let destinationPath = /databases/$(database)/documents/wallets/$(entry.toUid);
+   return isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastAdminWithdrawalId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminWithdrawalId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastAdminWithdrawalId'])
+    && request.resource.data.balance is int && request.resource.data.balance >= 0 && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && id is string && existsAfter(entryPath)
+    && entry.type == 'admin_withdrawal'
+    && entry.fromUid is string && entry.toUid == request.auth.uid && entry.fromUid != entry.toUid
+    && entry.participants == [entry.fromUid,entry.toUid]
+    && entry.amount is int && entry.amount >= 1 && entry.amount <= 9007199254740991
+    && entry.concept is string && entry.concept.size() >= 1 && entry.concept.size() <= 100
+    && entry.status == 'completed' && entry.issuedBy == request.auth.uid
+    && entry.createdAt == request.time
+    && activeRecipient(entry.fromUid) && activeRecipient(entry.toUid)
+    && exists(sourcePath) && exists(destinationPath)
+    && getAfter(sourcePath).data.lastAdminWithdrawalId == id
+    && getAfter(destinationPath).data.lastAdminWithdrawalId == id
+    && (uid == entry.fromUid
+      ? (isInfiniteOwner(entry.fromUid)
+        ? request.resource.data.balance == resource.data.balance
+        : resource.data.balance >= entry.amount && request.resource.data.balance == resource.data.balance - entry.amount)
+      : uid == entry.toUid
+        && resource.data.balance <= 9007199254740991 - entry.amount
+        && request.resource.data.balance == resource.data.balance + entry.amount);
+  }
   function validActivityPaymentWallet(uid) {
    let id = request.resource.data.lastPayoutId;
    let payoutPath = /databases/$(database)/documents/transactions/$(id);
    let payout = getAfter(payoutPath).data;
    return isAdmin() && !isOwner() && uid == request.auth.uid
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastAdminWithdrawalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0 && request.resource.data.balance <= 9007199254740991
@@ -285,12 +347,13 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
-   allow update: if ('lastTransferId' in request.resource.data && validTransferWallet(uid))
-    || ('lastAdminIssuanceId' in request.resource.data && validAdminIssuanceWallet(uid))
-    || ('lastPayoutId' in request.resource.data && validActivityPaymentWallet(uid))
-    || ('lastPayoutId' in request.resource.data && isAdmin()
+   allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastTransferId']) && validTransferWallet(uid))
+    || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAdminIssuanceId']) && validAdminIssuanceWallet(uid))
+    || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastAdminWithdrawalId']) && validAdminWithdrawalWallet(uid))
+    || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPayoutId']) && validActivityPaymentWallet(uid))
+    || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPayoutId']) && isAdmin()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastAdminWithdrawalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int
     && request.resource.data.balance <= 9007199254740991
@@ -327,7 +390,7 @@ service cloud.firestore {
   match /transactions/{id} {
    allow read: if activeUser(request.auth.uid)
     && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
-   allow create: if isAdmin()
+   allow create: if (isAdmin()
     && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.type == 'activity_reward'
@@ -344,7 +407,9 @@ service cloud.firestore {
     && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
     || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
     || (request.resource.data.type == 'transfer'
-     && validTransferRecord(id,request.resource.data));
+     && validTransferRecord(id,request.resource.data))
+    || (request.resource.data.type == 'admin_withdrawal'
+     && validAdminWithdrawalRecord(id,request.resource.data)));
    allow update, delete: if false;
   }
   match /dailyUsage/{id} { allow read, write: if false; }
