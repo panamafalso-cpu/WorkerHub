@@ -46,7 +46,7 @@ async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
  const recipientUid=$("recipient-uid").value.trim(),amount=Number($("transfer-amount").value),concept=$("transfer-concept").value.trim()||"Transferencia entre usuarios";
  notice.textContent="";notice.classList.remove("error");
- if(!/^[A-Za-z0-9]{20,128}$/.test(recipientUid)){msg("transfer-message","Escribe un ID de cuenta válido.",true);return}
+ if(!/^[A-Za-z0-9_-]{1,128}$/.test(recipientUid)){msg("transfer-message","Escribe un ID de cuenta válido.",true);return}
  if(recipientUid===user.uid){msg("transfer-message","No puedes enviarte puntos a tu propia cuenta.",true);return}
  if(!Number.isSafeInteger(amount)||amount<1||amount>100000){msg("transfer-message","Elige entre 1 y 100.000 puntos.",true);return}
  submit.disabled=true;
@@ -164,7 +164,7 @@ async function refresh(){
  if(profile?.role==="admin")await loadAdmin()
 }
 async function handleSignedInUser(user){
- profile=await ensureProfileAndWallet(user);$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
+ profile=await ensureProfileAndWallet(user);$("account-id").value=user.uid;$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
  const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
