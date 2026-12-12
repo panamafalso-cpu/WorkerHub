@@ -1,12 +1,22 @@
-const year = document.querySelector("#year");
-if (year) year.textContent = new Date().getFullYear();
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, collection, query, where, orderBy, limit, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-functions.js";
 
-const form = document.querySelector("#login-form");
-const message = document.querySelector("#login-message");
-
-if (form && message) {
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    message.textContent = "El servicio de autenticación todavía no está conectado. No se enviaron ni almacenaron tus datos.";
-  });
-}
+// Pega aquí la configuración de tu aplicación web Firebase.
+const firebaseConfig={apiKey:"PEGA_AQUI_API_KEY",authDomain:"PEGA_AQUI_AUTH_DOMAIN",projectId:"PEGA_AQUI_PROJECT_ID",appId:"PEGA_AQUI_APP_ID"};
+const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
+const $=id=>document.getElementById(id);let auth,db,functions,profile,mode="login";
+function msg(id,text,error=false){const el=$(id);el.textContent=text;el.classList.toggle("error",error)}
+function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña incorrectos.","auth/email-already-in-use":"Ese correo ya está registrado.","auth/weak-password":"Usa una contraseña de al menos 8 caracteres.","auth/invalid-email":"Correo no válido.","functions/failed-precondition":"No se pudo completar: revisa el estado de la cuenta y el saldo."};return map[e.code]||e.message||"Ocurrió un error."}
+function showLogin(){$("auth-view").classList.remove("hidden");$("app-view").classList.add("hidden");$("user-area").classList.add("hidden")}
+function showDashboard(){$("auth-view").classList.add("hidden");$("app-view").classList.remove("hidden");$("user-area").classList.remove("hidden")}
+document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.tab;document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t===b));$("auth-submit").textContent=mode==="login"?"Entrar":"Crear cuenta";msg("auth-message","")}));
+$("auth-form").addEventListener("submit",async e=>{e.preventDefault();if(!ready){msg("auth-message","Falta configurar Firebase. Sigue los pasos de README.md.",true);return}try{const email=$("email").value.trim().toLowerCase(),password=$("password").value;if(mode==="register"){const c=await createUserWithEmailAndPassword(auth,email,password);await setDoc(doc(db,"users",c.user.uid),{email,displayName:email.split("@")[0],role:"user",status:"active",createdAt:serverTimestamp()});await setDoc(doc(db,"wallets",c.user.uid),{ownerUid:c.user.uid,balance:0,updatedAt:serverTimestamp()})}else await signInWithEmailAndPassword(auth,email,password)}catch(e){msg("auth-message",errorText(e),true)}});
+$("logout").addEventListener("click",()=>signOut(auth));
+async function refresh(){const w=await getDoc(doc(db,"wallets",auth.currentUser.uid));$("balance").textContent=w.exists()?Number(w.data().balance||0).toLocaleString("es-CO"):"0";const q=query(collection(db,"transactions"),where("participants","array-contains",auth.currentUser.uid),orderBy("createdAt","desc"),limit(30));const result=await getDocs(q),body=$("history");body.replaceChildren();if(result.empty){body.innerHTML='<tr><td colspan="4" class="empty">Todavía no hay movimientos.</td></tr>';return}result.forEach(s=>{const t=s.data(),incoming=t.toUid===auth.currentUser.uid,positive=incoming||t.type==="issuance",tr=document.createElement("tr");[incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado",t.concept||"—",t.createdAt?.toDate?.().toLocaleString("es-CO")||"—",(positive?"+":"−")+Number(t.amount).toLocaleString("es-CO")+" pts"].forEach((v,i)=>{const td=document.createElement("td");td.textContent=v;if(i===3)td.className=(positive?"positive":"negative")+" right";tr.append(td)});body.append(tr)})}
+onAuthStateChanged(auth,async user=>{if(!user){profile=null;showLogin();return}try{const p=await getDoc(doc(db,"users",user.uid));if(!p.exists()||p.data().status!=="active")throw new Error("Cuenta no habilitada. Contacta al administrador.");profile=p.data();$("user-email").textContent=user.email;$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];const admin=profile.role==="admin";$("role-pill").textContent=admin?"ADMINISTRADOR":"USUARIO";$("admin-panel").classList.toggle("hidden",!admin);showDashboard();await refresh()}catch(e){msg("auth-message",e.message,true);await signOut(auth)}});
+$("refresh").addEventListener("click",()=>refresh().catch(e=>alert(errorText(e))));
+$("transfer-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>500)throw new Error("La transferencia debe ser de 1 a 500 puntos.");const fn=httpsCallable(functions,"transferPoints");await fn({recipientEmail:$("recipient").value.trim().toLowerCase(),amount,concept:$("concept").value.trim()||"Transferencia"});e.target.reset();msg("transfer-message","Transferencia realizada.");await refresh()}catch(e){msg("transfer-message",errorText(e),true)}});
+$("issue-form").addEventListener("submit",async e=>{e.preventDefault();try{const amount=Number($("issue-amount").value);if(!Number.isSafeInteger(amount)||amount<1||amount>10000)throw new Error("La emisión debe ser de 1 a 10.000 puntos.");const fn=httpsCallable(functions,"issuePoints");await fn({recipientEmail:$("issue-recipient").value.trim().toLowerCase(),amount,concept:$("issue-concept").value.trim()});e.target.reset();msg("issue-message","Puntos emitidos correctamente.");await refresh()}catch(e){msg("issue-message",errorText(e),true)}});
+if(ready){const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);functions=getFunctions(app,"us-central1")}else{showLogin();msg("auth-message","Configura Firebase para activar el registro y el inicio de sesión.")}
