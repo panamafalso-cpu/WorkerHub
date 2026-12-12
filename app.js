@@ -5,7 +5,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 
 let auth,db,functions,profile,mode="login";
 // Pega aquí la configuración de tu aplicación web Firebase.
-const firebaseConfig={apiKey:"PEGA_AQUI_API_KEY",authDomain:"PEGA_AQUI_AUTH_DOMAIN",projectId:"PEGA_AQUI_PROJECT_ID",appId:"PEGA_AQUI_APP_ID"};
+const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
 const ready=Object.values(firebaseConfig).every(v=>v&&!v.startsWith("PEGA_AQUI"));
 if(ready){const firebaseApp=initializeApp(firebaseConfig);auth=getAuth(firebaseApp);db=getFirestore(firebaseApp);functions=getFunctions(firebaseApp,"us-central1");}
 const $=id=>document.getElementById(id);
