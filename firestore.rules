@@ -2,9 +2,7 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   function verifiedOwner(uid) {
-   return request.auth != null
-    && request.auth.uid == uid
-    && request.auth.token.email_verified == true;
+   return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true;
   }
   function activeUser(uid) {
    return verifiedOwner(uid)
@@ -21,26 +19,79 @@ service cloud.firestore {
   function validUser(uid, data) {
    return data.keys().hasAll(['email','displayName','role','status','createdAt'])
     && data.keys().hasOnly(['email','displayName','role','status','createdAt'])
-    && data.email is string
-    && data.email.size() <= 254
+    && data.email is string && data.email.size() <= 254
     && data.email == request.auth.token.email
-    && data.displayName is string
-    && data.displayName.size() >= 1
-    && data.displayName.size() <= 40
-    && data.role == 'user'
-    && data.status == 'active'
-    && data.createdAt is timestamp
-    && data.createdAt == request.time;
+    && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+    && data.role == 'user' && data.status == 'active'
+    && data.createdAt is timestamp && data.createdAt == request.time;
   }
   function validWallet(uid, data) {
    return data.keys().hasAll(['ownerUid','balance','updatedAt'])
     && data.keys().hasOnly(['ownerUid','balance','updatedAt'])
-    && data.ownerUid is string
-    && data.ownerUid == uid
-    && data.balance is int
-    && data.balance == 0
-    && data.updatedAt is timestamp
-    && data.updatedAt == request.time;
+    && data.ownerUid == uid && data.balance is int && data.balance == 0
+    && data.updatedAt is timestamp && data.updatedAt == request.time;
+  }
+  function canSubmit(activityId, uid) {
+   let path = /databases/$(database)/documents/activities/$(activityId);
+   return exists(path) && get(path).data.active == true
+    && (get(path).data.assigneeUid == null || get(path).data.assigneeUid == uid);
+  }
+  function validSubmission(activityId, uid, data) {
+   return data.keys().hasAll(['uid','email','activityId','evidence','evidenceUrl','status','submittedAt','reviewedAt','reviewedBy','reviewNote'])
+    && data.keys().hasOnly(['uid','email','activityId','evidence','evidenceUrl','status','submittedAt','reviewedAt','reviewedBy','reviewNote'])
+    && data.uid == uid && data.email == request.auth.token.email && data.activityId == activityId
+    && data.evidence is string && data.evidence.size() >= 1 && data.evidence.size() <= 2000
+    && data.evidenceUrl is string && data.evidenceUrl.size() <= 500
+    && (data.evidenceUrl == '' || data.evidenceUrl.matches('https://.*'))
+    && data.status == 'pending' && data.submittedAt == request.time
+    && data.reviewedAt == null && data.reviewedBy == null && data.reviewNote == '';
+  }
+  function validActivity(data) {
+   return data.keys().hasAll(['title','description','reward','assigneeUid','active','createdBy','createdAt'])
+    && data.keys().hasOnly(['title','description','reward','assigneeUid','active','createdBy','createdAt'])
+    && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+    && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+    && data.reward is int && data.reward >= 1 && data.reward <= 100000
+    && (data.assigneeUid == null
+     || (data.assigneeUid is string
+      && exists(/databases/$(database)/documents/users/$(data.assigneeUid))
+      && get(/databases/$(database)/documents/users/$(data.assigneeUid)).data.status == 'active'))
+    && data.active == true && data.createdBy == request.auth.uid
+    && data.createdAt == request.time;
+  }
+  function validReward(activityId, workerUid, amount) {
+   let activityPath = /databases/$(database)/documents/activities/$(activityId);
+   let submissionPath = /databases/$(database)/documents/activities/$(activityId)/submissions/$(workerUid);
+   let walletPath = /databases/$(database)/documents/wallets/$(workerUid);
+   let payoutId = activityId + '_' + workerUid;
+   let payoutPath = /databases/$(database)/documents/transactions/$(payoutId);
+   return isAdmin() && workerUid != request.auth.uid
+    && exists(activityPath) && get(activityPath).data.reward == amount
+    && exists(submissionPath) && get(submissionPath).data.status == 'pending'
+    && getAfter(submissionPath).data.status == 'approved'
+    && getAfter(submissionPath).data.reviewedBy == request.auth.uid
+    && exists(walletPath) && get(walletPath).data.balance is int
+    && getAfter(walletPath).data.balance == get(walletPath).data.balance + amount
+    && getAfter(walletPath).data.lastPayoutId == payoutId
+    && existsAfter(payoutPath)
+    && getAfter(payoutPath).data.type == 'activity_reward'
+    && getAfter(payoutPath).data.activityId == activityId
+    && getAfter(payoutPath).data.toUid == workerUid
+    && getAfter(payoutPath).data.amount == amount
+    && getAfter(payoutPath).data.issuedBy == request.auth.uid;
+  }
+  function validAdminReview(activityId, uid) {
+   return isAdmin()
+    && uid != request.auth.uid
+    && resource.data.status == 'pending'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','reviewNote'])
+    && request.resource.data.reviewedAt == request.time
+    && request.resource.data.reviewedBy == request.auth.uid
+    && request.resource.data.reviewNote is string
+    && request.resource.data.reviewNote.size() <= 500
+    && (request.resource.data.status == 'rejected'
+     || (request.resource.data.status == 'approved'
+      && validReward(activityId, uid, get(/databases/$(database)/documents/activities/$(activityId)).data.reward)));
   }
   match /users/{uid} {
    allow get: if verifiedOwner(uid) || isAdmin();
@@ -49,39 +100,79 @@ service cloud.firestore {
     && validUser(uid, request.resource.data)
     && existsAfter(/databases/$(database)/documents/wallets/$(uid))
     && validWallet(uid, getAfter(/databases/$(database)/documents/wallets/$(uid)).data);
-   allow update, delete: if false;
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role','roleUpdatedAt','roleUpdatedBy'])
+    && request.resource.data.role in ['user','admin']
+    && request.resource.data.roleUpdatedAt == request.time
+    && request.resource.data.roleUpdatedBy == request.auth.uid
+    && (resource.data.email != 'panamafalso@gmail.com' || request.resource.data.role == 'admin');
+   allow delete: if false;
   }
   match /wallets/{uid} {
    allow get: if activeUser(uid);
    allow list: if false;
    allow create: if verifiedOwner(uid)
     && validWallet(uid, request.resource.data)
-    && existsAfter(/databases/$(database)/documents/users/$(uid))
-    && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data);
-   allow update, delete: if false;
+    && ((exists(/databases/$(database)/documents/users/$(uid))
+      && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
+     || (existsAfter(/databases/$(database)/documents/users/$(uid))
+      && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data)));
+   allow update: if isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.lastPayoutId is string
+    && existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId))
+    && validReward(
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.activityId,
+      uid,
+      getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.lastPayoutId)).data.amount
+    );
+   allow delete: if false;
   }
   match /activities/{activityId} {
-   allow get, list: if request.auth != null
-    && activeUser(request.auth.uid)
-    && (isAdmin()
-     || resource.data.assigneeUid == null
-     || resource.data.assigneeUid == request.auth.uid);
-   allow create, update, delete: if false;
+   allow get, list: if activeUser(request.auth.uid)
+    && (isAdmin() || resource.data.assigneeUid == null || resource.data.assigneeUid == request.auth.uid);
+   allow create: if isAdmin() && validActivity(request.resource.data);
+   allow update: if isAdmin()
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt','updatedBy'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['active','updatedAt','updatedBy'])
+    && request.resource.data.active is bool
+    && request.resource.data.updatedAt == request.time
+    && request.resource.data.updatedBy == request.auth.uid;
+   allow delete: if false;
    match /submissions/{uid} {
-    allow get, list: if request.auth != null
-     && activeUser(request.auth.uid)
-     && (isAdmin() || request.auth.uid == uid);
-    allow create, update, delete: if false;
+    allow get, list: if activeUser(request.auth.uid) && (isAdmin() || request.auth.uid == uid);
+    allow create: if activeUser(uid) && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data);
+    allow update: if (activeUser(uid) && resource.data.status == 'rejected'
+      && canSubmit(activityId,uid) && validSubmission(activityId,uid,request.resource.data))
+     || validAdminReview(activityId,uid);
+    allow delete: if false;
    }
   }
   match /transactions/{id} {
-   allow read: if request.auth != null
-    && request.auth.token.email_verified == true
-    && activeUser(request.auth.uid)
+   allow read: if activeUser(request.auth.uid)
     && resource.data.participants is list
-    && resource.data.participants.size() <= 2
     && request.auth.uid in resource.data.participants;
-   allow create, update, delete: if false;
+   allow create: if isAdmin()
+    && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
+    && request.resource.data.type == 'activity_reward'
+    && request.resource.data.fromUid == null
+    && request.resource.data.toUid is string
+    && request.resource.data.participants == [request.resource.data.toUid]
+    && request.resource.data.amount is int
+    && request.resource.data.concept is string && request.resource.data.concept.size() <= 100
+    && request.resource.data.status == 'completed'
+    && request.resource.data.activityId is string
+    && request.resource.data.issuedBy == request.auth.uid
+    && request.resource.data.createdAt == request.time
+    && id == request.resource.data.activityId + '_' + request.resource.data.toUid
+    && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount);
+   allow update, delete: if false;
   }
   match /dailyUsage/{id} { allow read, write: if false; }
   match /{document=**} { allow read, write: if false; }
