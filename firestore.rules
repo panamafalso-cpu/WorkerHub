@@ -12,9 +12,10 @@ service cloud.firestore {
   function isOwner() {
    return request.auth != null
     && request.auth.token.email_verified == true
-    && request.auth.token.email == 'panamafalso@gmail.com'
     && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+    && (request.auth.token.email == 'panamafalso@gmail.com'
+     || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner');
   }
   function isAdmin() {
    return request.auth != null
