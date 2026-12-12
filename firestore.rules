@@ -59,6 +59,47 @@ service cloud.firestore {
     && data.active == true && data.createdBy == request.auth.uid
     && data.createdAt == request.time;
   }
+  function validAdminIssuanceRecord(id, data) {
+   let walletPath = /databases/$(database)/documents/wallets/$(data.toUid);
+   return data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
+    && data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','issuedBy','createdAt'])
+    && data.type == 'admin_issuance' && data.fromUid == null
+    && data.toUid is string && data.toUid != request.auth.uid
+    && data.participants == [data.toUid]
+    && data.amount is int && data.amount >= 1 && data.amount <= 100000
+    && data.concept is string && data.concept.size() >= 1 && data.concept.size() <= 100
+    && data.status == 'completed' && data.issuedBy == request.auth.uid
+    && data.createdAt == request.time
+    && activeRecipient(data.toUid)
+    && exists(walletPath) && get(walletPath).data.balance is int
+    && get(walletPath).data.balance <= 9007199254740991 - data.amount
+    && getAfter(walletPath).data.balance == get(walletPath).data.balance + data.amount
+    && getAfter(walletPath).data.lastAdminIssuanceId == id;
+  }
+  function validAdminIssuanceWallet(uid) {
+   let id = request.resource.data.lastAdminIssuanceId;
+   let entryPath = /databases/$(database)/documents/transactions/$(id);
+   let entry = getAfter(entryPath).data;
+   return isAdmin()
+    && request.resource.data.ownerUid == uid
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminIssuanceId'])
+    && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastAdminIssuanceId'])
+    && request.resource.data.balance is int
+    && request.resource.data.balance <= 9007199254740991
+    && request.resource.data.updatedAt == request.time
+    && id is string && existsAfter(entryPath)
+    && entry.type == 'admin_issuance'
+    && entry.issuedBy == request.auth.uid
+    && entry.toUid == uid && uid != request.auth.uid
+    && entry.amount is int && entry.amount >= 1 && entry.amount <= 100000
+    && entry.concept is string && entry.concept.size() >= 1 && entry.concept.size() <= 100
+    && entry.status == 'completed' && entry.createdAt == request.time
+    && activeRecipient(uid)
+    && resource.data.balance is int
+    && resource.data.balance <= 9007199254740991 - entry.amount
+    && request.resource.data.balance == resource.data.balance + entry.amount;
+  }
   function activeRecipient(uid) {
    return exists(/databases/$(database)/documents/users/$(uid))
     && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active';
@@ -90,7 +131,7 @@ service cloud.firestore {
    let transfer = getAfter(transferPath).data;
    return activeUser(request.auth.uid)
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId','lastPayoutId','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastTransferId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastTransferId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0
@@ -198,9 +239,10 @@ service cloud.firestore {
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(uid, getAfter(/databases/$(database)/documents/users/$(uid)).data)));
    allow update: if validTransferWallet(uid)
+    || validAdminIssuanceWallet(uid)
     || (isAdmin()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int
     && request.resource.data.balance <= 9007199254740991
@@ -252,6 +294,7 @@ service cloud.firestore {
     && request.resource.data.createdAt == request.time
     && id == request.resource.data.activityId + '_' + request.resource.data.toUid
     && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
+    || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
     || (request.resource.data.type == 'transfer'
      && validTransferRecord(id,request.resource.data));
    allow update, delete: if false;
