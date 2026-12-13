@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
-<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=marco-v1"><script type="module" src="app.js?v=quitar-puntos-v1"></script>
+<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=marco-v1"><script type="module" src="app.js?v=consultar-saldo-v1"></script>
 </head>
 <body>
 <header class="topbar">
@@ -71,6 +71,15 @@
 <section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
    </section>
   <section id="manage-accounts" class="management-view" aria-label="Gestión de cuentas" hidden>
+   <section class="panel">
+    <h2>Consultar saldo</h2>
+    <form id="staff-balance-form">
+     <label for="staff-balance-email">Correo de la cuenta</label>
+     <input id="staff-balance-email" type="email" required maxlength="254">
+     <button type="submit" id="staff-balance-submit" class="button quiet full">Ver saldo</button>
+     <p id="staff-balance-status" class="message" role="status"></p>
+    </form>
+   </section>
    <section id="owner-removal-panel" class="panel hidden">
     <h2>Quitar puntos como owner</h2>
     <p class="small muted">Puedes retirar puntos del saldo de otra cuenta sin vincular el retiro a un abono. Los puntos se acreditan a tu cuenta.</p>

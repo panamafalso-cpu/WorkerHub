@@ -4,7 +4,7 @@ import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where
 import { createShop } from "./shop.js?v=1";
 import { resetDashboardNavigation } from "./dashboard.js?v=1";
 import { reserveLoginAttempt } from "./login-limit.js?v=1";
-import { createPointReversal } from "./point-reversal.js?v=1";
+import { createPointReversal } from "./point-reversal.js?v=2";
 
 let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
