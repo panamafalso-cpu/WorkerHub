@@ -18,6 +18,8 @@ export function createPointReversal({ db, auth, isAdmin, isOwner, accountLabel, 
   const ownerPanel = $("owner-removal-panel");
   const ownerForm = $("owner-removal-form");
   const ownerStatus = $("owner-removal-status");
+  const balanceForm = $("staff-balance-form");
+  const balanceStatus = $("staff-balance-status");
   let credits = new Map();
   let revision = 0;
 
@@ -171,6 +173,33 @@ export function createPointReversal({ db, auth, isAdmin, isOwner, accountLabel, 
     }
   });
 
+  balanceForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = $("staff-balance-submit");
+    const email = $("staff-balance-email").value.trim().toLowerCase();
+    const actorUid = auth.currentUser?.uid;
+    if (!actorUid || !isAdmin() || button.disabled) return;
+    button.disabled = true;
+    balanceStatus.classList.remove("error");
+    balanceStatus.textContent = "Consultando saldo…";
+    try {
+      const matches = await getDocs(query(collection(db, "users"), where("email", "==", email), limit(2)));
+      if (matches.size !== 1) throw new Error("Cuenta no encontrada.");
+      const account = matches.docs[0];
+      const wallet = await getDoc(doc(db, "wallets", account.id));
+      if (actorUid !== auth.currentUser?.uid) return;
+      if (!wallet.exists()) throw new Error("La cuenta todavía no tiene billetera.");
+      const owner = account.data().role === "owner" || account.data().email === "panamafalso@gmail.com";
+      balanceStatus.textContent = email + " · " + (owner ? "∞" : moneyText(wallet.data().balance)) + " puntos";
+    } catch (error) {
+      if (actorUid !== auth.currentUser?.uid) return;
+      balanceStatus.classList.add("error");
+      balanceStatus.textContent = error.code ? "No se pudo consultar el saldo. Inténtalo de nuevo." : error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   return {
     showOwner() {
       ownerPanel.classList.toggle("hidden", !isOwner());
@@ -182,6 +211,8 @@ export function createPointReversal({ db, auth, isAdmin, isOwner, accountLabel, 
       ownerPanel.classList.add("hidden");
       ownerForm.reset();
       ownerStatus.textContent = "";
+      balanceForm.reset();
+      balanceStatus.textContent = "";
     }
   };
 }
