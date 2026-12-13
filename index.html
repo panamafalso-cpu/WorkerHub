@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
-<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=marco-v1"><script type="module" src="app.js?v=sesion-v1"></script>
+<title>WorkerBank · WorkerHub</title><link rel="stylesheet" href="styles.css?v=marco-v1"><script type="module" src="app.js?v=quitar-puntos-v1"></script>
 </head>
 <body>
 <header class="topbar">
@@ -71,6 +71,28 @@
 <section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
    </section>
   <section id="manage-accounts" class="management-view" aria-label="Gestión de cuentas" hidden>
+   <section id="owner-removal-panel" class="panel hidden">
+    <h2>Quitar puntos como owner</h2>
+    <p class="small muted">Puedes retirar puntos del saldo de otra cuenta sin vincular el retiro a un abono. Los puntos se acreditan a tu cuenta.</p>
+    <form id="owner-removal-form">
+     <label for="owner-removal-email">Correo de la cuenta</label><input id="owner-removal-email" type="email" required maxlength="254">
+     <label for="owner-removal-amount">Puntos a quitar</label><input id="owner-removal-amount" type="number" min="1" max="9007199254740991" step="1" required>
+     <label for="owner-removal-reason">Motivo</label><input id="owner-removal-reason" maxlength="100" required>
+     <button type="submit" id="owner-removal-submit" class="button danger full">Quitar puntos</button>
+     <p id="owner-removal-status" class="message" role="status"></p>
+    </form>
+   </section>
+   <section class="panel">
+    <div class="section-heading"><h2>Quitar puntos</h2><button type="button" id="point-reversal-load" class="button quiet">Cargar mis abonos</button></div>
+    <p class="small muted">Puedes recuperar puntos que tú diste en las últimas 24 horas, hasta el importe pendiente del abono y el saldo actual de la otra cuenta.</p>
+    <form id="point-reversal-form">
+     <label for="point-reversal-credit">Abono que quieres revertir</label><select id="point-reversal-credit" required><option value="">Selecciona un abono</option></select>
+     <label for="point-reversal-amount">Puntos a recuperar</label><input id="point-reversal-amount" type="number" min="1" step="1" required>
+     <label for="point-reversal-reason">Motivo de la reversión</label><input id="point-reversal-reason" maxlength="100" required>
+     <button type="submit" id="point-reversal-submit" class="button danger full" disabled>Recuperar puntos</button>
+     <p id="point-reversal-status" class="message" role="status"></p>
+    </form>
+   </section>
    <section id="issuance-panel" class="panel"><h2>Acreditar puntos sin actividad</h2><p class="muted small">Solo el owner puede crear puntos sin actividad. Los admins transfieren desde su saldo.</p><form id="issue-points-form" class="issue-form">
     <div class="issue-field"><label for="issuance-user">Cuenta activa</label><select id="issuance-user" required><option value="">Selecciona una cuenta</option></select></div>
     <div class="issue-field"><label id="issuance-limit-label" for="issuance-amount">Cantidad (1–100.000 puntos)</label><input id="issuance-amount" type="number" min="1" max="100000" step="1" required></div>
