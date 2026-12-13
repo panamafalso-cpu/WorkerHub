@@ -423,10 +423,23 @@ service cloud.firestore {
     && after.balance >= 0 && after.balance <= 9007199254740991
     && after.updatedAt == request.time
     && id is string && id.matches('^[A-Za-z0-9]{20}$')
-    && entry.type == 'point_reversal' && entry.createdAt == request.time
+    && (entry.type == 'point_reversal' || (entry.type == 'owner_point_removal' && isOwner()))
+    && entry.createdAt == request.time
     && entry.toUid == request.auth.uid && entry.amount is int && entry.amount > 0
     && ((uid == entry.fromUid && after.balance == resource.data.balance - entry.amount)
      || (uid == entry.toUid && after.balance == resource.data.balance + entry.amount));
+  }
+  function validOwnerPointRemoval(id, entry) {
+   let fields = ['type','fromUid','toUid','participants','amount','concept','status','createdAt'];
+   return isOwner()
+    && entry.keys().hasAll(fields) && entry.keys().hasOnly(fields)
+    && entry.type == 'owner_point_removal' && entry.status == 'completed'
+    && entry.toUid == request.auth.uid && entry.fromUid is string && entry.fromUid != entry.toUid
+    && entry.participants == [entry.fromUid,entry.toUid]
+    && entry.amount is int && entry.amount >= 1 && entry.amount <= 9007199254740991
+    && shopText(entry.concept,100) && entry.createdAt == request.time
+    && balanceMatchesReversal(entry.fromUid,id,-entry.amount)
+    && balanceMatchesReversal(entry.toUid,id,entry.amount);
   }
   function validReversalTotal(sourceId, previous) {
    let data = request.resource.data;
@@ -523,7 +536,9 @@ service cloud.firestore {
     || (request.resource.data.type == 'transfer'
      && validTransferRecord(id,request.resource.data))
     || (request.resource.data.type == 'point_reversal' && id.matches('^[A-Za-z0-9]{20}$')
-     && validPointReversal(id,request.resource.data));
+     && validPointReversal(id,request.resource.data))
+    || (request.resource.data.type == 'owner_point_removal' && id.matches('^[A-Za-z0-9]{20}$')
+     && validOwnerPointRemoval(id,request.resource.data));
    allow update, delete: if false;
   }
   match /dailyUsage/{id} { allow read, write: if false; }

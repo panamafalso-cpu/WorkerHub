@@ -23,6 +23,7 @@ function errorText(e){const map={"auth/invalid-credential":"Correo o contraseña
 function showLogin(){$("auth-view").classList.remove("hidden");$("app-view").classList.add("hidden");$("user-area").classList.add("hidden")}
 function showDashboard(){
  resetDashboardNavigation({admin:hasAdminAccess(),owner:profile?.role==="owner"||isOwnerAccount(auth.currentUser)});
+ pointReversal?.showOwner();
  $("account-copy-status").textContent="";
  $("auth-view").classList.add("hidden");$("app-view").classList.remove("hidden");$("user-area").classList.remove("hidden")
 }
@@ -77,7 +78,7 @@ async function refreshBalanceAndHistory(){
  const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{const pages=await Promise.all([getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))),getDocs(query(collection(db,"transactions"),where("fromUid","==",user.uid),limit(100)))]);const entries=new Map();pages.forEach(page=>page.forEach(item=>entries.set(item.id,item)));result={empty:entries.size===0,docs:[...entries.values()]}}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
  currentWalletBalance=wallet.exists()?Number(wallet.data().balance||0):0;$("balance").textContent=isOwnerAccount(user)?"∞":moneyText(currentWalletBalance);
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
- result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming,tr=el("tr");const label=t.type==="activity_reward"?(incoming?"Recompensa recibida":"Recompensa pagada"):t.type==="admin_issuance"?"Crédito del admin":t.type==="point_reversal"?(incoming?"Puntos recuperados":"Reversión de abono"):incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+ result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming,tr=el("tr");const label=t.type==="activity_reward"?(incoming?"Recompensa recibida":"Recompensa pagada"):t.type==="admin_issuance"?"Crédito del admin":t.type==="point_reversal"?(incoming?"Puntos recuperados":"Reversión de abono"):t.type==="owner_point_removal"?(incoming?"Retiro acreditado":"Retiro del owner"):incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
 }
 async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
@@ -209,7 +210,7 @@ const shop = ready ? createShop({
  isAdmin: hasAdminAccess, moneyText, refreshBalance: refreshBalanceAndHistory
 }) : null;
 const pointReversal = ready ? createPointReversal({
- db, auth, isAdmin: hasAdminAccess,
+ db, auth, isAdmin: hasAdminAccess, isOwner: () => profile?.role === "owner" || isOwnerAccount(auth.currentUser),
  accountLabel: uid => usersCache.find(user => user.uid === uid)?.email || uid,
  moneyText, refreshBalance: refreshBalanceAndHistory
 }) : null;

@@ -71,6 +71,17 @@
 <section class="panel"><div class="section-heading"><div><h2>Actividades publicadas</h2><p class="muted small">Puedes cerrar una actividad para que deje de aceptar entregas.</p></div><button id="admin-refresh" class="button quiet">Actualizar panel</button></div><div id="admin-activities" class="activity-list"></div></section>
    </section>
   <section id="manage-accounts" class="management-view" aria-label="Gestión de cuentas" hidden>
+   <section id="owner-removal-panel" class="panel hidden">
+    <h2>Quitar puntos como owner</h2>
+    <p class="small muted">Puedes retirar puntos del saldo de otra cuenta sin vincular el retiro a un abono. Los puntos se acreditan a tu cuenta.</p>
+    <form id="owner-removal-form">
+     <label for="owner-removal-email">Correo de la cuenta</label><input id="owner-removal-email" type="email" required maxlength="254">
+     <label for="owner-removal-amount">Puntos a quitar</label><input id="owner-removal-amount" type="number" min="1" max="9007199254740991" step="1" required>
+     <label for="owner-removal-reason">Motivo</label><input id="owner-removal-reason" maxlength="100" required>
+     <button type="submit" id="owner-removal-submit" class="button danger full">Quitar puntos</button>
+     <p id="owner-removal-status" class="message" role="status"></p>
+    </form>
+   </section>
    <section class="panel">
     <div class="section-heading"><h2>Quitar puntos</h2><button type="button" id="point-reversal-load" class="button quiet">Cargar mis abonos</button></div>
     <p class="small muted">Puedes recuperar puntos que tú diste en las últimas 24 horas, hasta el importe pendiente del abono y el saldo actual de la otra cuenta.</p>

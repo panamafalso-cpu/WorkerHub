@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, getDocs, increment, query, serverTimestamp, where, writeBatch
+  collection, doc, getDoc, getDocs, increment, limit, query, serverTimestamp, where, writeBatch
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -7,7 +7,7 @@ const eligibleTypes = new Set(["transfer", "activity_reward", "admin_issuance"])
 const $ = id => document.getElementById(id);
 const labels = { transfer: "Envío", activity_reward: "Recompensa", admin_issuance: "Acreditación" };
 
-export function createPointReversal({ db, auth, isAdmin, accountLabel, moneyText, refreshBalance }) {
+export function createPointReversal({ db, auth, isAdmin, isOwner, accountLabel, moneyText, refreshBalance }) {
   const records = collection(db, "transactions");
   const counters = collection(db, "pointReversalTotals");
   const form = $("point-reversal-form");
@@ -15,6 +15,9 @@ export function createPointReversal({ db, auth, isAdmin, accountLabel, moneyText
   const amountInput = $("point-reversal-amount");
   const submit = $("point-reversal-submit");
   const status = $("point-reversal-status");
+  const ownerPanel = $("owner-removal-panel");
+  const ownerForm = $("owner-removal-form");
+  const ownerStatus = $("owner-removal-status");
   let credits = new Map();
   let revision = 0;
 
@@ -118,11 +121,67 @@ export function createPointReversal({ db, auth, isAdmin, accountLabel, moneyText
     }
   });
 
+  ownerForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = $("owner-removal-submit");
+    if (button.disabled) return;
+    const uid = auth.currentUser?.uid;
+    const email = $("owner-removal-email").value.trim().toLowerCase();
+    const amount = Number($("owner-removal-amount").value);
+    const concept = $("owner-removal-reason").value.trim();
+    ownerStatus.classList.remove("error");
+    ownerStatus.textContent = "";
+    if (!uid || !isOwner() || !email || !concept || !Number.isSafeInteger(amount) || amount < 1) {
+      ownerStatus.classList.add("error");
+      ownerStatus.textContent = "Indica el correo de la otra cuenta, un importe válido y el motivo.";
+      return;
+    }
+    if (!window.confirm(`¿Quitar ${moneyText(amount)} puntos a ${email} y acreditarlos a tu cuenta?`)) return;
+    button.disabled = true;
+    try {
+      const matches = await getDocs(query(collection(db, "users"), where("email", "==", email), limit(2)));
+      if (matches.size !== 1 || matches.docs[0].id === uid) {
+        ownerStatus.classList.add("error");
+        ownerStatus.textContent = "Escribe el correo de otra cuenta de WorkerHub.";
+        return;
+      }
+      const targetUid = matches.docs[0].id;
+      const entry = doc(records);
+      const batch = writeBatch(db);
+      for (const [walletUid, change] of [[targetUid, -amount], [uid, amount]]) {
+        batch.update(doc(db, "wallets", walletUid), {
+          balance: increment(change), lastPointReversalId: entry.id, updatedAt: serverTimestamp()
+        });
+      }
+      batch.set(entry, {
+        type: "owner_point_removal", fromUid: targetUid, toUid: uid, participants: [targetUid, uid],
+        amount, concept, status: "completed", createdAt: serverTimestamp()
+      });
+      await batch.commit();
+      ownerForm.reset();
+      ownerStatus.textContent = "Puntos retirados y registrados en ambas cuentas.";
+      await Promise.allSettled([refreshBalance()]);
+    } catch (error) {
+      ownerStatus.classList.add("error");
+      ownerStatus.textContent = error.code === "permission-denied"
+        ? "El retiro fue rechazado. Comprueba que la otra cuenta tenga saldo suficiente."
+        : "No se pudo guardar el retiro. Consulta tus movimientos antes de volver a intentar.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   return {
+    showOwner() {
+      ownerPanel.classList.toggle("hidden", !isOwner());
+    },
     clear() {
       clear();
       form.reset();
       message("");
+      ownerPanel.classList.add("hidden");
+      ownerForm.reset();
+      ownerStatus.textContent = "";
     }
   };
 }
