@@ -4,6 +4,7 @@ import { getFirestore, doc, getDoc, setDoc, writeBatch, collection, query, where
 import { createShop } from "./shop.js?v=1";
 import { resetDashboardNavigation } from "./dashboard.js?v=1";
 import { reserveLoginAttempt } from "./login-limit.js?v=1";
+import { createPointReversal } from "./point-reversal.js?v=1";
 
 let auth,db,profile,mode="login",registrationTask=null,usersCache=[],currentWalletBalance=0;
 const firebaseConfig={apiKey:"AIzaSyAhLDd6dgvgXBjoeGLg-SbckVX8LrO9kpc",authDomain:"workerhub-ba16a.firebaseapp.com",projectId:"workerhub-ba16a",appId:"1:642589758241:web:347b7eda6ef34e26806460"};
@@ -76,7 +77,7 @@ async function refreshBalanceAndHistory(){
  const wallet=await attempt("leer saldo",()=>getDoc(doc(db,"wallets",user.uid)));let result;try{const pages=await Promise.all([getDocs(query(collection(db,"transactions"),where("toUid","==",user.uid),limit(100))),getDocs(query(collection(db,"transactions"),where("fromUid","==",user.uid),limit(100)))]);const entries=new Map();pages.forEach(page=>page.forEach(item=>entries.set(item.id,item)));result={empty:entries.size===0,docs:[...entries.values()]}}catch(e){const body=$("history");body.replaceChildren();const row=el("tr"),cell=el("td","empty","No se pudieron cargar los movimientos.");cell.colSpan=4;row.append(cell);body.append(row);return}
  currentWalletBalance=wallet.exists()?Number(wallet.data().balance||0):0;$("balance").textContent=isOwnerAccount(user)?"∞":moneyText(currentWalletBalance);
  const body=$("history");body.replaceChildren();if(result.empty){body.append(el("tr","",undefined));const row=body.lastChild,cell=el("td","empty","Todavía no hay movimientos.");cell.colSpan=4;row.append(cell);return}
- result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming,tr=el("tr");const label=t.type==="activity_reward"?(incoming?"Recompensa recibida":"Recompensa pagada"):t.type==="admin_issuance"?"Crédito del admin":incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
+ result.docs.sort((a,b)=>(b.data().createdAt?.toMillis?.()||0)-(a.data().createdAt?.toMillis?.()||0)).slice(0,30).forEach(s=>{const t=s.data(),incoming=t.toUid===user.uid,positive=incoming,tr=el("tr");const label=t.type==="activity_reward"?(incoming?"Recompensa recibida":"Recompensa pagada"):t.type==="admin_issuance"?"Crédito del admin":t.type==="point_reversal"?(incoming?"Puntos recuperados":"Reversión de abono"):incoming?"Recibido":t.type==="issuance"?"Emisión":"Enviado";[label,t.concept||"—",dateText(t.createdAt),(positive?"+":"−")+moneyText(t.amount)+" pts"].forEach((v,i)=>{const td=el("td",i===3?(positive?"positive":"negative")+" right":"",v);tr.append(td)});body.append(tr)})
 }
 async function sendPoints(event){
  event.preventDefault();const form=event.currentTarget,submit=form.querySelector("button[type=submit]"),notice=$("transfer-message"),user=auth.currentUser;
@@ -207,12 +208,17 @@ const shop = ready ? createShop({
  db, auth, isOwner: () => profile?.role === "owner" || isOwnerAccount(auth.currentUser),
  isAdmin: hasAdminAccess, moneyText, refreshBalance: refreshBalanceAndHistory
 }) : null;
+const pointReversal = ready ? createPointReversal({
+ db, auth, isAdmin: hasAdminAccess,
+ accountLabel: uid => usersCache.find(user => user.uid === uid)?.email || uid,
+ moneyText, refreshBalance: refreshBalanceAndHistory
+}) : null;
 async function handleSignedInUser(user){
  profile=await ensureProfileAndWallet(user);if(isOwnerAccount(user)&&profile.role!=="owner"){await updateDoc(doc(db,"users",user.uid),{role:"owner",roleUpdatedAt:serverTimestamp(),roleUpdatedBy:user.uid});profile={...profile,role:"owner"}}$("account-id").value=profile.accountNumber||"";$("user-email").textContent=user.email||"";$("welcome-name").textContent=profile.displayName||user.email.split("@")[0];
  const admin=hasAdminAccess(),owner=isOwnerAccount(user);$("transfer-amount").max=String(transferLimit());$("transfer-limit-label").textContent=owner?"Cantidad ($ virtuales; saldo ∞)":admin?"Cantidad ($ virtuales; hasta tu saldo)":"Cantidad ($ virtuales; máximo $1.000.000 por envío)";$("role-pill").textContent=owner?"OWNER":admin?"ADMINISTRADOR":"USUARIO";$("issuance-amount").max=String(Number.MAX_SAFE_INTEGER);$("issuance-limit-label").textContent=owner?"Cantidad para crear puntos ($ virtuales)":"Solo el owner puede crear puntos";$("issuance-panel").classList.toggle("hidden",!owner);$("activity-reward").max=String(Number.MAX_SAFE_INTEGER);$("activity-reward-limit-label").textContent="Recompensa ($ virtuales; paga el admin que aprueba)";$("admin-panel").classList.toggle("hidden",!admin);hideVerification();showDashboard();await refresh()
 }
 async function handleAuthState(user){
- if(!user){profile=null;usersCache=[];shop?.clear();hideVerification();showLogin();return}
+ if(!user){profile=null;usersCache=[];shop?.clear();pointReversal?.clear();hideVerification();showLogin();return}
  if(registrationTask){try{await registrationTask}catch{return}}
  try{await user.reload();await user.getIdToken(true)}catch(e){msg("auth-message",errorText(e),true);return}
  if(!user.emailVerified){profile=null;showVerification();msg("auth-message","Verifica tu correo para habilitar la cuenta.");return}

@@ -90,7 +90,7 @@ service cloud.firestore {
    let entry = getAfter(entryPath).data;
    return isOwner()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction','lastPointReversalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastAdminIssuanceId'])
     && request.resource.data.balance is int
@@ -139,7 +139,7 @@ service cloud.firestore {
    let transfer = getAfter(transferPath).data;
    return activeUser(request.auth.uid)
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId','lastPayoutId','lastAdminIssuanceId','lastShopAction'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastTransferId','lastPayoutId','lastAdminIssuanceId','lastShopAction','lastPointReversalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastTransferId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastTransferId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0
@@ -214,7 +214,7 @@ service cloud.firestore {
    let payout = getAfter(payoutPath).data;
    return isAdmin() && !isOwner() && uid == request.auth.uid
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction','lastPointReversalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasAll(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int && request.resource.data.balance >= 0 && request.resource.data.balance <= 9007199254740991
@@ -369,6 +369,85 @@ service cloud.firestore {
    allow update: if validShopRefundRequest() || validShopRefundReview(orderId);
    allow delete: if false;
   }
+  function authoredCredit(entry, uid) {
+   return entry.status == 'completed'
+    && entry.toUid is string && entry.toUid != uid
+    && ((entry.type in ['transfer','activity_reward'] && entry.fromUid == uid)
+     || (entry.type == 'admin_issuance' && entry.issuedBy == uid));
+  }
+  function balanceMatchesReversal(uid, entryId, delta) {
+   let walletPath = /databases/$(database)/documents/wallets/$(uid);
+   let before = get(walletPath).data;
+   let after = getAfter(walletPath).data;
+   return before.ownerUid == uid && after.ownerUid == uid
+    && before.balance is int && after.balance is int
+    && after.balance == before.balance + delta
+    && after.balance >= 0 && after.balance <= 9007199254740991
+    && after.lastPointReversalId == entryId && after.updatedAt == request.time;
+  }
+  function validPointReversal(id, entry) {
+   let creditPath = /databases/$(database)/documents/transactions/$(entry.sourceId);
+   let counterPath = /databases/$(database)/documents/pointReversalTotals/$(entry.sourceId);
+   let credit = get(creditPath).data;
+   let previous = exists(counterPath) ? get(counterPath).data.recovered : 0;
+   let after = getAfter(counterPath).data;
+   let fields = ['type','fromUid','toUid','participants','sourceId','amount','concept','status','createdAt'];
+   return isAdmin()
+    && entry.keys().hasAll(fields) && entry.keys().hasOnly(fields)
+    && entry.type == 'point_reversal' && entry.status == 'completed'
+    && entry.toUid == request.auth.uid && entry.fromUid is string && entry.fromUid != entry.toUid
+    && entry.participants == [entry.fromUid,entry.toUid]
+    && entry.sourceId is string && entry.sourceId.matches('^[A-Za-z0-9_-]{1,180}$')
+    && entry.amount is int && entry.amount >= 1 && entry.amount <= 9007199254740991
+    && shopText(entry.concept,100) && entry.createdAt == request.time
+    && authoredCredit(credit,entry.toUid) && credit.toUid == entry.fromUid && activeRecipient(entry.fromUid)
+    && credit.createdAt is timestamp && credit.createdAt <= request.time
+    && credit.createdAt > request.time - duration.value(24,'h')
+    && credit.amount is int && previous is int && previous >= 0
+    && entry.amount <= credit.amount - previous
+    && after.recovered == previous + entry.amount && after.lastEntryId == id
+    && balanceMatchesReversal(entry.fromUid,id,-entry.amount)
+    && balanceMatchesReversal(entry.toUid,id,entry.amount);
+  }
+  function validPointReversalWallet(uid) {
+   let id = request.resource.data.lastPointReversalId;
+   let entryPath = /databases/$(database)/documents/transactions/$(id);
+   let entry = getAfter(entryPath).data;
+   let changed = request.resource.data.diff(resource.data).affectedKeys();
+   let after = request.resource.data;
+   return isAdmin() && !exists(entryPath)
+    && changed.hasOnly(['balance','updatedAt','lastPointReversalId'])
+    && changed.hasAll(['balance','updatedAt','lastPointReversalId'])
+    && after.ownerUid == uid && resource.data.ownerUid == uid
+    && resource.data.balance is int && after.balance is int
+    && after.balance >= 0 && after.balance <= 9007199254740991
+    && after.updatedAt == request.time
+    && id is string && id.matches('^[A-Za-z0-9]{20}$')
+    && entry.type == 'point_reversal' && entry.createdAt == request.time
+    && entry.toUid == request.auth.uid && entry.amount is int && entry.amount > 0
+    && ((uid == entry.fromUid && after.balance == resource.data.balance - entry.amount)
+     || (uid == entry.toUid && after.balance == resource.data.balance + entry.amount));
+  }
+  function validReversalTotal(sourceId, previous) {
+   let data = request.resource.data;
+   let entryPath = /databases/$(database)/documents/transactions/$(data.lastEntryId);
+   let entry = getAfter(entryPath).data;
+   let fields = ['recovered','lastEntryId'];
+   return isAdmin() && !exists(entryPath)
+    && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+    && data.lastEntryId is string && data.lastEntryId.matches('^[A-Za-z0-9]{20}$')
+    && data.recovered is int && data.recovered > previous && data.recovered <= 9007199254740991
+    && entry.type == 'point_reversal' && entry.createdAt == request.time
+    && entry.toUid == request.auth.uid && entry.sourceId == sourceId
+    && entry.amount == data.recovered - previous;
+  }
+  match /pointReversalTotals/{sourceId} {
+   allow get: if isAdmin() && authoredCredit(
+     get(/databases/$(database)/documents/transactions/$(sourceId)).data,request.auth.uid);
+   allow create: if validReversalTotal(sourceId,0);
+   allow update: if validReversalTotal(sourceId,resource.data.recovered);
+   allow list, delete: if false;
+  }
   match /wallets/{uid} {
    allow get: if activeUser(uid);
    allow list: if false;
@@ -378,14 +457,16 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/users/$(uid)).data.status == 'active')
      || (existsAfter(/databases/$(database)/documents/users/$(uid))
       && validUser(getAfter(/databases/$(database)/documents/users/$(uid)).data)));
-   allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastShopAction'])
+   allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastPointReversalId'])
+     && validPointReversalWallet(uid))
+    || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastShopAction'])
      && validShopWalletUpdate(uid))
     || ('lastTransferId' in request.resource.data && validTransferWallet(uid))
     || ('lastAdminIssuanceId' in request.resource.data && validAdminIssuanceWallet(uid))
     || ('lastPayoutId' in request.resource.data && validActivityPaymentWallet(uid))
     || ('lastPayoutId' in request.resource.data && isAdmin()
     && request.resource.data.ownerUid == uid
-    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction'])
+    && request.resource.data.keys().hasOnly(['ownerUid','balance','updatedAt','lastPayoutId','lastTransferId','lastAdminIssuanceId','lastShopAction','lastPointReversalId'])
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','updatedAt','lastPayoutId'])
     && request.resource.data.balance is int
     && request.resource.data.balance <= 9007199254740991
@@ -421,7 +502,8 @@ service cloud.firestore {
   }
   match /transactions/{id} {
    allow read: if activeUser(request.auth.uid)
-    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+    && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid
+     || (isAdmin() && resource.data.type == 'admin_issuance' && resource.data.issuedBy == request.auth.uid));
    allow create: if isAdmin()
     && request.resource.data.keys().hasAll(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
     && request.resource.data.keys().hasOnly(['type','fromUid','toUid','participants','amount','concept','status','activityId','issuedBy','createdAt'])
@@ -439,7 +521,9 @@ service cloud.firestore {
     && validReward(request.resource.data.activityId,request.resource.data.toUid,request.resource.data.amount)
     || (isAdmin() && validAdminIssuanceRecord(id,request.resource.data))
     || (request.resource.data.type == 'transfer'
-     && validTransferRecord(id,request.resource.data));
+     && validTransferRecord(id,request.resource.data))
+    || (request.resource.data.type == 'point_reversal' && id.matches('^[A-Za-z0-9]{20}$')
+     && validPointReversal(id,request.resource.data));
    allow update, delete: if false;
   }
   match /dailyUsage/{id} { allow read, write: if false; }
